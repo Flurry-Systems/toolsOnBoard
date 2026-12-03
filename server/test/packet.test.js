@@ -177,7 +177,7 @@ describe('onboarding packet', () => {
       assert.match(email.text, /first day on Mon, Jan 14, 2030/);
       assert.match(email.text, /https:\/\/onboard\.example\.org\/packet\/[A-Za-z0-9_-]{43}\n/);
       // Signed by a real person.
-      assert.match(email.text, /Best,\nKrystle Manager\nWorld of Hope\n559-555-0199\nkrystle@worldofhope\.test$/);
+      assert.match(email.text, /Best,\nKrystle Manager\nWorld of Hope\n559-555-0199\nkrystle@worldofhope\.test\n\n--\nPowered by Flurry Systems$/);
       assert.ok((await auditActions(person.id)).includes('packet.sent'));
     });
 

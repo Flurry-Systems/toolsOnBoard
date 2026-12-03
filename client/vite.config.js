@@ -10,6 +10,9 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:3001',
         changeOrigin: true,
+        // Tell the server the address the browser used (X-Forwarded-Host), so
+        // it can show the right agency's branding.
+        xfwd: true,
       },
     },
   },

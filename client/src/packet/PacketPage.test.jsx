@@ -30,10 +30,21 @@ const HANDBOOK = {
   fields: [],
 }
 
-function packet({ signed = {}, handbookAvailable = true } = {}) {
+const BRANDING = {
+  organizationId: 4,
+  displayName: 'World of Hope',
+  color: '#0f766e',
+  onColor: '#ffffff',
+  accentText: '#0f766e',
+  logoUrl: null,
+  showPoweredBy: true,
+}
+
+function packet({ signed = {}, handbookAvailable = true, branding = BRANDING } = {}) {
   return {
     person: { full_name: 'Nia Newhire', first_name: 'Nia' },
     organization: 'World of Hope',
+    branding,
     contact: { name: 'Krystle Manager', email: 'krystle@worldofhope.test' },
     consentText: 'I agree to sign this form electronically.',
     handbookAvailable,
@@ -62,7 +73,10 @@ describe('PacketPage', () => {
     renderPacket()
 
     expect(await screen.findByRole('heading', { name: 'Welcome, Nia!' })).toBeInTheDocument()
-    expect(screen.getByText('World of Hope')).toBeInTheDocument()
+    // The agency's branding: its name at the top (no logo yet), its colour, the footer.
+    expect(screen.getByText('World of Hope', { selector: '.brand-name' })).toBeInTheDocument()
+    expect(screen.getByText('Powered by Flurry Systems')).toBeInTheDocument()
+    expect(document.title).toBe('World of Hope')
     const items = screen.getAllByRole('listitem')
     expect(items[0]).toHaveTextContent(/Employment Application.*Signed/)
     expect(within(items[0]).queryByRole('button')).toBeNull()
@@ -175,5 +189,14 @@ describe('PacketPage', () => {
 
     expect(within(form).getByRole('alert')).toHaveTextContent('Draw your signature in the box')
     expect(fetch.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(0)
+  })
+
+  it('shows the logo, and no "Powered by" line when the agency turns it off', async () => {
+    mockFetch({
+      [`GET ${URL}`]: { body: packet({ branding: { ...BRANDING, logoUrl: '/api/branding/logo/4?v=1', showPoweredBy: false } }) },
+    })
+    renderPacket()
+    expect(await screen.findByRole('img', { name: 'World of Hope' })).toHaveAttribute('src', '/api/branding/logo/4?v=1')
+    expect(screen.queryByText('Powered by Flurry Systems')).toBeNull()
   })
 })

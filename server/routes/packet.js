@@ -1,6 +1,7 @@
 // The new hire's side of the onboarding packet. There's no login here: the
 // private link's token *is* the key, so every route starts by checking it.
 import express, { Router } from 'express';
+import { findOrgByHost } from '../services/branding.js';
 import { getPacket, getPacketHandbook, signForm } from '../services/packet.js';
 import { NotFoundError } from '../services/person.js';
 import { ValidationError } from '../services/validation.js';
@@ -15,6 +16,17 @@ router.use(express.json({ limit: '512kb' }));
 router.use((req, res, next) => {
   res.set({ 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' });
   next();
+});
+
+// Which agency's web address this is (null on the app's own address). Links
+// only work on their own agency's address; see loadLink in services/packet.js.
+router.use(async (req, res, next) => {
+  try {
+    req.hostOrgId = (await findOrgByHost(req.hostname))?.id ?? null;
+    next();
+  } catch (err) {
+    next(err);
+  }
 });
 
 const LINK_PROBLEM =
@@ -39,7 +51,7 @@ function handle(work) {
 router.get(
   '/:token',
   handle(async (req, res) => {
-    res.json(await getPacket(req.params.token));
+    res.json(await getPacket(req.params.token, req.hostOrgId));
   }),
 );
 
@@ -47,7 +59,7 @@ router.get(
 router.get(
   '/:token/handbook',
   handle(async (req, res) => {
-    const pdf = await getPacketHandbook(req.params.token);
+    const pdf = await getPacketHandbook(req.params.token, req.hostOrgId);
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': 'inline; filename="Employee-Handbook.pdf"',
@@ -64,7 +76,7 @@ router.post(
     const result = await signForm(req.params.token, req.params.formKey, req.body, {
       ipAddress: req.ip,
       userAgent: req.get('user-agent'),
-    });
+    }, req.hostOrgId);
     res.status(201).json(result);
   }),
 );

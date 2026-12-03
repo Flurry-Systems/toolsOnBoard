@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 import { api } from '../api.js'
+import BrandedPage from '../BrandedPage.jsx'
 import { formatDateTime } from '../format.js'
 import SignForm from './SignForm.jsx'
 import './PacketPage.css'
@@ -45,69 +46,69 @@ function PacketPage() {
   const allSigned = packet.forms.every((f) => f.signed_at)
 
   return (
-    <main className="packet-page">
-      <p className="eyebrow">{packet.organization}</p>
-
-      {openForm ? (
-        <SignForm
-          form={openForm}
-          consentText={packet.consentText}
-          handbookUrl={handbookUrl}
-          onSign={(body) => sign(openForm, body)}
-          onCancel={() => setOpenKey(null)}
-        />
-      ) : (
-        <>
-          <h1 className="packet-title">Welcome, {packet.person.first_name}!</h1>
-          <p className="subtext">
-            {allSigned
-              ? 'You’re all done. Thank you! We’ll see you on your first day.'
-              : 'Please fill out and sign each form below. It takes about 15 minutes.'}
-          </p>
-
-          {notice && (
-            <p className="notice" role="status">
-              {notice}
-            </p>
-          )}
-
-          <ul className="packet-forms">
-            {packet.forms.map((form) => (
-              <li key={form.key} className="panel packet-form">
-                <div>
-                  <h2>{form.title}</h2>
-                  {form.signed_at ? (
-                    <p className="tone-ok">
-                      <span aria-hidden="true">✓</span> Signed {formatDateTime(form.signed_at)}
-                    </p>
-                  ) : (
-                    <p className="muted">Not signed yet</p>
-                  )}
-                </div>
-                {!form.signed_at && (
-                  <button
-                    className="button"
-                    onClick={() => {
-                      setNotice('')
-                      setOpenKey(form.key)
-                    }}
-                  >
-                    Fill out and sign
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-
-          {packet.contact && (
+    <BrandedPage branding={packet.branding}>
+      <main className="packet-page">
+        {openForm ? (
+          <SignForm
+            form={openForm}
+            consentText={packet.consentText}
+            handbookUrl={handbookUrl}
+            onSign={(body) => sign(openForm, body)}
+            onCancel={() => setOpenKey(null)}
+          />
+        ) : (
+          <>
+            <h1 className="packet-title">Welcome, {packet.person.first_name}!</h1>
             <p className="subtext">
-              Questions? Email {packet.contact.name} at{' '}
-              <a href={`mailto:${packet.contact.email}`}>{packet.contact.email}</a>.
+              {allSigned
+                ? 'You’re all done. Thank you! We’ll see you on your first day.'
+                : 'Please fill out and sign each form below. It takes about 15 minutes.'}
             </p>
-          )}
-        </>
-      )}
-    </main>
+
+            {notice && (
+              <p className="notice" role="status">
+                {notice}
+              </p>
+            )}
+
+            <ul className="packet-forms">
+              {packet.forms.map((form) => (
+                <li key={form.key} className="panel packet-form">
+                  <div>
+                    <h2>{form.title}</h2>
+                    {form.signed_at ? (
+                      <p className="tone-ok">
+                        <span aria-hidden="true">✓</span> Signed {formatDateTime(form.signed_at)}
+                      </p>
+                    ) : (
+                      <p className="muted">Not signed yet</p>
+                    )}
+                  </div>
+                  {!form.signed_at && (
+                    <button
+                      className="button"
+                      onClick={() => {
+                        setNotice('')
+                        setOpenKey(form.key)
+                      }}
+                    >
+                      Fill out and sign
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+
+            {packet.contact && (
+              <p className="subtext">
+                Questions? Email {packet.contact.name} at{' '}
+                <a href={`mailto:${packet.contact.email}`}>{packet.contact.email}</a>.
+              </p>
+            )}
+          </>
+        )}
+      </main>
+    </BrandedPage>
   )
 }
 

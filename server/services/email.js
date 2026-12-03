@@ -28,12 +28,14 @@ export function fromHeader(fromName) {
 //   fromName:    shown as the sender's name (the address stays FROM_EMAIL)
 //   replyTo:     where replies go
 //   attachments: [{ filename, content (Buffer) }]
-export async function sendEmail({ to, subject, text, fromName, replyTo, attachments = [] }) {
+//   html:        a designed version; `text` is still sent for email apps that prefer plain text
+export async function sendEmail({ to, subject, text, html, fromName, replyTo, attachments = [] }) {
   if (!emailIsConfigured()) {
     const extra = [
       fromName && `From: ${fromName}`,
       replyTo && `Reply-To: ${replyTo}`,
       ...attachments.map((a) => `Attachment: ${a.filename} (${a.content.length} bytes)`),
+      html && `(Also has a designed HTML version, ${html.length} characters)`,
     ].filter(Boolean);
     console.log(`\n--- Email (not sent: RESEND_API_KEY / FROM_EMAIL not set) ---
 ${extra.map((line) => `${line}\n`).join('')}To: ${to}
@@ -57,6 +59,7 @@ ${text}
         to: [to],
         subject,
         text,
+        ...(html && { html }),
         ...(replyTo && { reply_to: replyTo }),
         ...(attachments.length && {
           attachments: attachments.map((a) => ({ filename: a.filename, content: a.content.toString('base64') })),

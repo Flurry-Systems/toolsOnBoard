@@ -4,10 +4,17 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import pool from './db.js';
 import authRoutes from './routes/auth.js';
+import brandingRoutes from './routes/branding.js';
 import packetRoutes from './routes/packet.js';
 import staffRoutes from './routes/staff.js';
 
 const app = express();
+
+// Requests usually reach us through a proxy (Vite while developing, a load
+// balancer when live), which passes on the real web address and visitor IP in
+// X-Forwarded-* headers. Only believe those headers from proxies we trust:
+// by default, ones on this same machine. Set TRUST_PROXY when live (see .env.example).
+app.set('trust proxy', process.env.TRUST_PROXY || 'loopback');
 
 // Before the general JSON reader: the packet routes read bigger bodies
 // (a drawn signature) with their own limit.
@@ -17,6 +24,7 @@ app.use(express.json());
 app.use(cookieParser());
 
 app.use('/api/auth', authRoutes);
+app.use('/api/branding', brandingRoutes);
 app.use('/api/staff', staffRoutes);
 
 app.get('/api/health', async (req, res) => {

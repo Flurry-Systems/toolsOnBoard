@@ -3,22 +3,25 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import pool from '../db.js';
 import { requireAuth, TOKEN_COOKIE } from '../middleware/auth.js';
+import { featuresFor } from '../services/plans.js';
 
 const router = Router();
 
 const SESSION_DAYS = 7;
 
 // The logged-in user as the browser sees it: never includes password_hash.
+// Includes their agency's plan and what it switches on, so pages can hide
+// features the agency doesn't have.
 async function findPublicUser(id) {
   const { rows } = await pool.query(
     `SELECT u.id, u.email, u.full_name, u.role, u.status, u.phone, u.start_date,
-            o.id AS organization_id, o.name AS organization_name
+            o.id AS organization_id, o.name AS organization_name, o.plan
      FROM users u
      JOIN organizations o ON o.id = u.organization_id
      WHERE u.id = $1`,
     [id],
   );
-  return rows[0];
+  return rows[0] && { ...rows[0], features: featuresFor(rows[0].plan) };
 }
 
 router.post('/login', async (req, res) => {

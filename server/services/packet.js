@@ -12,6 +12,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pool from '../db.js';
 import { recordAudit } from './audit.js';
+import { renderBrandedEmail } from './brandedEmail.js';
+import { brandingFor, loadOrgBranding, orgBaseUrl, POWERED_BY } from './branding.js';
 import { EmailError, sendEmail } from './email.js';
 import { checkAnswers, CONSENT_TEXT, findForm, FORMS, publicForm } from './forms.js';
 import { inTransaction, loadVisiblePerson, NotFoundError, requirePermission } from './person.js';
@@ -25,11 +27,6 @@ export const MAX_SIGNATURE_BYTES = 200 * 1024;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
-
-// The web address people open, e.g. https://onboarding.worldofhopesls.com
-export function appUrl() {
-  return (process.env.APP_URL || 'http://localhost:5173').replace(/\/+$/, '');
-}
 
 // Each agency's handbook PDF lives at form-files/org-<id>/employee-handbook.pdf.
 function formFilesDir() {
@@ -66,11 +63,13 @@ export async function sendPacketLink(viewer, personId) {
   if (person.status === 'archived') throw new ValidationError('This person is archived');
   if (!person.email) throw new ValidationError(`${person.full_name} has no email address. Add one under Details first.`);
 
-  const [{ rows: orgRows }, { rows: senderRows }] = await Promise.all([
-    pool.query('SELECT name FROM organizations WHERE id = $1', [person.organization_id]),
+  const [org, { rows: senderRows }] = await Promise.all([
+    loadOrgBranding(person.organization_id),
     pool.query('SELECT full_name, email, phone FROM users WHERE id = $1', [viewer.id]),
   ]);
-  const orgName = orgRows[0].name;
+  const branding = brandingFor(org);
+  const orgName = branding.displayName;
+  const baseUrl = orgBaseUrl(org);
   const sender = senderRows[0];
   if (!sender.email) {
     throw new ValidationError('Add your own email address to your details first, so the new hire can reply to you.');
@@ -85,36 +84,51 @@ export async function sendPacketLink(viewer, personId) {
     [person.organization_id, person.id, sha256(token), viewer.id, LINK_DAYS],
   );
   const link = rows[0];
+  const packetUrl = `${baseUrl}/packet/${token}`;
 
+  // The message, written once and used for both the plain and the designed version.
   const firstName = person.full_name.split(' ')[0];
   const subject = `Welcome to ${orgName}! Your onboarding paperwork`;
-  const text = [
+  const paragraphs = [
     `Hi ${firstName},`,
-    '',
     `Welcome to ${orgName}! I'm glad you're joining our team` +
       (person.start_date ? `, and I'm looking forward to your first day on ${longDate(person.start_date)}.` : '.'),
-    '',
     'Before you start, please complete your onboarding paperwork online:',
-    '',
-    `${appUrl()}/packet/${token}`,
-    '',
     "It takes about 15 minutes. You'll fill out your employment application and sign the " +
       "employee handbook acknowledgment. This link is just for you, so please don't forward it. " +
       `It works until ${longDate(link.expires_at)}.`,
-    '',
     'If you have any questions, just reply to this email.',
+  ];
+  const signature = [sender.full_name, orgName, ...(sender.phone ? [sender.phone] : []), sender.email];
+
+  const text = [
+    ...paragraphs.slice(0, 3).flatMap((p) => [p, '']),
+    packetUrl,
     '',
+    ...paragraphs.slice(3).flatMap((p) => [p, '']),
     'Best,',
-    sender.full_name,
-    orgName,
-    ...(sender.phone ? [sender.phone] : []),
-    sender.email,
+    ...signature,
+    ...(branding.showPoweredBy ? ['', '--', POWERED_BY] : []),
   ].join('\n');
+  const html = renderBrandedEmail({
+    branding,
+    baseUrl,
+    paragraphs,
+    button: { label: 'Start my paperwork', url: packetUrl, after: 2 },
+    signature: ['Best,', ...signature],
+  });
 
   let status;
   let error = null;
   try {
-    status = await sendEmail({ to: person.email, subject, text, fromName: sender.full_name, replyTo: sender.email });
+    status = await sendEmail({
+      to: person.email,
+      subject,
+      text,
+      html,
+      fromName: sender.full_name,
+      replyTo: sender.email,
+    });
   } catch (err) {
     if (!(err instanceof EmailError)) throw err;
     status = 'failed';
@@ -151,19 +165,24 @@ export async function sendPacketLink(viewer, personId) {
 
 // The person and agency a link belongs to, or NotFoundError if the link is
 // wrong, expired, replaced by a newer one, or the person was archived.
-async function loadLink(token) {
+//
+// hostOrgId: the agency whose web address the link was opened on (null on the
+// app's own address). A link only works on its own agency's address, so one
+// agency's link can never be shown under another agency's name and logo.
+async function loadLink(token, hostOrgId = null) {
   if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{40,60}$/.test(token)) throw new NotFoundError();
   const { rows } = await pool.query(
     `SELECT u.id, u.organization_id, u.full_name, u.email,
-            o.name AS organization_name, o.forms_inbox_email,
+            o.name AS organization_name, o.forms_inbox_email, o.custom_domain,
             s.full_name AS sender_name, s.email AS sender_email
      FROM packet_links pl
      JOIN users u ON u.id = pl.user_id
      JOIN organizations o ON o.id = pl.organization_id
      LEFT JOIN users s ON s.id = pl.created_by
      WHERE pl.token_hash = $1 AND pl.revoked_at IS NULL AND pl.expires_at > now()
-       AND u.status <> 'archived'`,
-    [sha256(token)],
+       AND u.status <> 'archived'
+       AND ($2::int IS NULL OR pl.organization_id = $2)`,
+    [sha256(token), hostOrgId],
   );
   if (!rows[0]) throw new NotFoundError();
   return rows[0];
@@ -175,12 +194,18 @@ async function signedAtByForm(userId) {
 }
 
 // Everything the new hire's packet page shows.
-export async function getPacket(token) {
-  const person = await loadLink(token);
-  const [signed, handbook] = await Promise.all([signedAtByForm(person.id), readHandbook(person.organization_id)]);
+export async function getPacket(token, hostOrgId = null) {
+  const person = await loadLink(token, hostOrgId);
+  const [signed, handbook, org] = await Promise.all([
+    signedAtByForm(person.id),
+    readHandbook(person.organization_id),
+    loadOrgBranding(person.organization_id),
+  ]);
+  const branding = brandingFor(org);
   return {
     person: { full_name: person.full_name, first_name: person.full_name.split(' ')[0] },
-    organization: person.organization_name,
+    organization: branding.displayName,
+    branding,
     contact: person.sender_name ? { name: person.sender_name, email: person.sender_email } : null,
     consentText: CONSENT_TEXT,
     handbookAvailable: handbook !== null,
@@ -188,8 +213,8 @@ export async function getPacket(token) {
   };
 }
 
-export async function getPacketHandbook(token) {
-  const person = await loadLink(token);
+export async function getPacketHandbook(token, hostOrgId = null) {
+  const person = await loadLink(token, hostOrgId);
   const handbook = await readHandbook(person.organization_id);
   if (!handbook) throw new NotFoundError();
   return handbook;
@@ -234,8 +259,8 @@ function fileNameFor(form, person) {
 
 // body:   { answers: { field: value }, consent: true, signature, timeZone }
 // device: { ipAddress, userAgent } from the request
-export async function signForm(token, formKey, body, device) {
-  const person = await loadLink(token);
+export async function signForm(token, formKey, body, device, hostOrgId = null) {
+  const person = await loadLink(token, hostOrgId);
   const form = findForm(formKey);
   if (!form) throw new NotFoundError();
 
@@ -322,7 +347,7 @@ async function emailOffice({ person, form, formId, pdf, signedAt }) {
   if (!person.forms_inbox_email) {
     status = 'skipped';
   } else {
-    const pageLink = `${appUrl()}/staff/${person.id}`;
+    const pageLink = `${orgBaseUrl(person)}/staff/${person.id}`;
     const when = signedAt.toLocaleString('en-US', { timeZone: 'America/Los_Angeles', dateStyle: 'medium', timeStyle: 'short' });
     const asAttachment = form.officeEmail === 'attachment';
     const text = [

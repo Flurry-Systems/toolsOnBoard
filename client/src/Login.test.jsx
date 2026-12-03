@@ -19,7 +19,7 @@ describe('Login', () => {
 
     await fillInAndSubmit('sam@example.com', 'password123')
 
-    const [, options] = fetch.mock.calls[0]
+    const [, options] = fetch.mock.calls.find(([url]) => url === '/api/auth/login')
     expect(JSON.parse(options.body)).toEqual({ email: 'sam@example.com', password: 'password123' })
   })
 
@@ -44,5 +44,38 @@ describe('Login', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Incorrect email or password')
     expect(onLogin).not.toHaveBeenCalled()
+  })
+
+  it("shows the agency's name, logo and colours on its own web address", async () => {
+    mockFetch({
+      'GET /api/branding': {
+        body: {
+          branding: {
+            organizationId: 4,
+            displayName: 'World of Hope',
+            color: '#0f766e',
+            onColor: '#ffffff',
+            accentText: '#0f766e',
+            logoUrl: '/api/branding/logo/4?v=abc',
+            showPoweredBy: true,
+          },
+        },
+      },
+    })
+    const { container } = render(<Login onLogin={() => {}} />)
+
+    expect(await screen.findByRole('img', { name: 'World of Hope' })).toHaveAttribute('src', '/api/branding/logo/4?v=abc')
+    expect(screen.getByText('World of Hope', { selector: '.eyebrow' })).toBeInTheDocument()
+    expect(screen.getByText('Powered by Flurry Systems')).toBeInTheDocument()
+    expect(container.querySelector('.branded').style.getPropertyValue('--brand')).toBe('#0f766e')
+  })
+
+  it('keeps the plain look on the app’s own address', async () => {
+    mockFetch({
+      'GET /api/branding': { body: { branding: { organizationId: null, displayName: 'Employee onboarding' } } },
+    })
+    render(<Login onLogin={() => {}} />)
+    expect(await screen.findByText('Employee onboarding')).toBeInTheDocument()
+    expect(screen.queryByText('Powered by Flurry Systems')).toBeNull()
   })
 })
