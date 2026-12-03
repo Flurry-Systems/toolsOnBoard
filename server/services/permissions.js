@@ -5,9 +5,16 @@
 // Supervisors can view their team; employees use their own pages (step 5).
 export function permissionsFor(viewer, person) {
   const isAdmin = viewer.role === 'admin';
+  const isManager = viewer.role === 'manager';
   const isSelf = viewer.id === person.id;
 
   return {
+    manageDocuments: isAdmin || isManager,
+    sendReminders: isAdmin || isManager,
+    // The onboarding packet: email the private link, and open signed forms
+    // (they hold personal details, so not supervisors).
+    sendPacket: isAdmin || isManager,
+    viewSignedForms: isAdmin || isManager,
     editDetails: isAdmin,
     // Not on yourself, so an admin can't lock themselves out by accident.
     changeRole: isAdmin && !isSelf,

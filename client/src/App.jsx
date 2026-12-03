@@ -5,10 +5,22 @@ import Login from './Login.jsx'
 import Dashboard from './dashboard/Dashboard.jsx'
 import StaffLayout from './dashboard/StaffLayout.jsx'
 import { ROLE_LABELS } from './format.js'
+import PacketPage from './packet/PacketPage.jsx'
 import PersonPage from './person/PersonPage.jsx'
 import './App.css'
 
 function App() {
+  return (
+    <Routes>
+      {/* A new hire's private onboarding link: no login, the link is the key. */}
+      <Route path="/packet/:token" element={<PacketPage />} />
+      <Route path="*" element={<SignedInApp />} />
+    </Routes>
+  )
+}
+
+// Everything else needs a login.
+function SignedInApp() {
   // undefined = still checking, null = logged out, object = logged in
   const [user, setUser] = useState(undefined)
 

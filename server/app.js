@@ -4,9 +4,14 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import pool from './db.js';
 import authRoutes from './routes/auth.js';
+import packetRoutes from './routes/packet.js';
 import staffRoutes from './routes/staff.js';
 
 const app = express();
+
+// Before the general JSON reader: the packet routes read bigger bodies
+// (a drawn signature) with their own limit.
+app.use('/api/packet', packetRoutes);
 
 app.use(express.json());
 app.use(cookieParser());

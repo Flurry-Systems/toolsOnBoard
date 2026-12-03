@@ -51,6 +51,22 @@ export function describeHistory({ action, changes }) {
       return `unticked “${changes.task.to}”`
     case 'note.added':
       return 'added a note'
+    case 'document.uploaded':
+      return `uploaded ${changes.document.to} (expires ${formatDate(changes.expires_on.to)})`
+    case 'document.replaced':
+      return `replaced ${changes.document.to} (now expires ${formatDate(changes.expires_on.to)})`
+    case 'document.removed':
+      return `removed ${changes.document.from}`
+    case 'reminder.sent':
+      return `sent a reminder about ${changes.reminder.to.join(', ')}`
+    case 'reminder.failed':
+      return `tried to send a reminder, but it failed`
+    case 'packet.sent':
+      return `emailed the onboarding link to ${changes.packet_link.to}`
+    case 'packet.send_failed':
+      return 'tried to email the onboarding link, but it failed'
+    case 'form.signed':
+      return `signed the ${changes.form.to}`
     default:
       return action
   }

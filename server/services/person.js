@@ -1,15 +1,17 @@
 import pool from '../db.js';
 import { diff, recordAudit } from './audit.js';
+import { emailIsConfigured } from './email.js';
 import { canView, permissionsFor } from './permissions.js';
 import { cleanDetails, friendlyDbError, ValidationError } from './validation.js';
 
 const HISTORY_LIMIT = 200;
+const REMINDER_LIMIT = 10;
 const EDITABLE_FIELDS = ['full_name', 'email', 'phone', 'start_date', 'role', 'status'];
 
 export class NotFoundError extends Error {}
 
 // Runs `work(client)` in a transaction: all of it is saved, or none of it.
-async function inTransaction(work) {
+export async function inTransaction(work) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -27,7 +29,7 @@ async function inTransaction(work) {
 // Loads a person the viewer is allowed to see, or throws NotFoundError.
 // "Not allowed" and "doesn't exist" look the same from outside, so nobody can
 // discover who exists at another agency (or outside a supervisor's team).
-async function loadVisiblePerson(db, viewer, personId, { lock = false } = {}) {
+export async function loadVisiblePerson(db, viewer, personId, { lock = false } = {}) {
   const { rows } = await db.query(
     `SELECT u.id, u.organization_id, u.full_name, u.email, u.phone, u.start_date,
             u.role, u.status, u.created_at,
@@ -42,7 +44,7 @@ async function loadVisiblePerson(db, viewer, personId, { lock = false } = {}) {
   return person;
 }
 
-function requirePermission(allowed, message) {
+export function requirePermission(allowed, message) {
   if (!allowed) throw new ValidationError(message, 403);
 }
 
@@ -52,7 +54,7 @@ export async function getPersonPage(viewer, personId) {
   const can = permissionsFor(viewer, person);
   const orgId = person.organization_id;
 
-  const [supervisors, checklist, documents, notes, history, org] = await Promise.all([
+  const [supervisors, checklist, documents, notes, history, org, reminders] = await Promise.all([
     pool.query(
       `SELECT u.id, u.full_name, u.role FROM user_supervisors s JOIN users u ON u.id = s.supervisor_id
        WHERE s.employee_id = $1 ORDER BY u.full_name`,
@@ -70,6 +72,8 @@ export async function getPersonPage(viewer, personId) {
     pool.query(
       `SELECT ct.id AS type_id, ct.name AS type, ct.valid_for_months,
               c.id AS credential_id, c.issued_on, c.expires_on, c.uploaded_at,
+              c.file_name, c.file_type, c.file_size, (c.file_key IS NOT NULL) AS has_file,
+              up.full_name AS uploaded_by_name,
               CASE
                 WHEN c.id IS NULL THEN 'missing'
                 WHEN c.expires_on < CURRENT_DATE THEN 'expired'
@@ -79,6 +83,7 @@ export async function getPersonPage(viewer, personId) {
        FROM credential_types ct
        JOIN organizations o ON o.id = ct.organization_id
        LEFT JOIN credentials c ON c.type_id = ct.id AND c.user_id = $2
+       LEFT JOIN users up ON up.id = c.uploaded_by
        WHERE ct.organization_id = $1
        ORDER BY ct.name`,
       [orgId, person.id],
@@ -98,6 +103,12 @@ export async function getPersonPage(viewer, personId) {
       [orgId, person.id],
     ),
     pool.query('SELECT expiry_warning_days FROM organizations WHERE id = $1', [orgId]),
+    pool.query(
+      `SELECT r.id, r.to_address, r.status, r.error, r.created_at, s.full_name AS sent_by_name
+       FROM reminders r LEFT JOIN users s ON s.id = r.sent_by
+       WHERE r.user_id = $1 ORDER BY r.created_at DESC, r.id DESC LIMIT ${REMINDER_LIMIT}`,
+      [person.id],
+    ),
   ]);
 
   // People who could be chosen as this person's supervisor.
@@ -126,6 +137,8 @@ export async function getPersonPage(viewer, personId) {
     documents: documents.rows,
     notes: notes.rows,
     history: history.rows,
+    reminders: reminders.rows,
+    emailConfigured: emailIsConfigured(),
     warningDays: org.rows[0].expiry_warning_days,
     can,
     supervisorOptions,

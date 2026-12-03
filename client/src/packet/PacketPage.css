@@ -1,0 +1,122 @@
+/* The new hire's packet: one narrow column that works well on a phone. */
+.packet-page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 2rem 1rem 4rem;
+}
+
+.packet-title {
+  font-size: clamp(1.8rem, 5vw, 2.4rem);
+}
+
+.packet-forms {
+  list-style: none;
+  padding: 0;
+  margin: 1.5rem 0;
+}
+
+.packet-form {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.packet-form h2,
+.sign-form h2 {
+  font-size: 1.2rem;
+  margin: 0 0 0.25rem;
+}
+
+.packet-form .button {
+  margin-top: 0;
+}
+
+.sign-form textarea,
+.sign-form input:not([type='radio']):not([type='checkbox']) {
+  font: inherit;
+  font-weight: 400;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+}
+
+.sign-form [aria-invalid='true'] {
+  border-color: #b91c1c;
+}
+
+.field-error {
+  color: #b91c1c;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.choice-field {
+  border: none;
+  padding: 0;
+  margin-left: 0;
+  margin-right: 0;
+}
+
+.choices {
+  display: flex;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+}
+
+.choices .checkbox {
+  margin-top: 0.25rem;
+  font-weight: 400;
+}
+
+.statement {
+  margin-top: 1.5rem;
+  padding: 1rem;
+  background: #f1f5f9;
+  border-radius: 10px;
+  line-height: 1.6;
+}
+
+.typed-signature {
+  margin-top: 0.75rem;
+  font-family: 'Times New Roman', Times, serif;
+  font-style: italic;
+  font-size: 2rem;
+  border-bottom: 1px solid #94a3b8;
+}
+
+.signature-pad {
+  margin-top: 0.75rem;
+}
+
+.signature-pad canvas {
+  display: block;
+  width: 100%;
+  max-width: 600px;
+  aspect-ratio: 600 / 180;
+  border: 1px dashed #94a3b8;
+  border-radius: 10px;
+  background: white;
+  touch-action: none; /* don't scroll the page while signing */
+  cursor: crosshair;
+}
+
+.signature-pad .button {
+  margin-top: 0.5rem;
+}
+
+.consent {
+  align-items: flex-start;
+  margin-top: 1.5rem;
+  line-height: 1.5;
+}
+
+.consent input {
+  margin-top: 0.3rem;
+}
+
+.handbook-link {
+  margin-top: 1rem;
+  font-weight: 600;
+}

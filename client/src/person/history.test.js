@@ -35,7 +35,33 @@ describe('describeHistory', () => {
     expect(describeHistory({ action: 'note.added', changes: null })).toBe('added a note')
   })
 
+  it('describes documents and reminders', () => {
+    const doc = (action, document, expires) =>
+      describeHistory({
+        action,
+        changes: { document: { from: action === 'document.removed' ? document : null, to: action === 'document.removed' ? null : document }, expires_on: { from: null, to: expires } },
+      })
+    expect(doc('document.uploaded', 'TB Test', '2028-03-15')).toBe('uploaded TB Test (expires Mar 15, 2028)')
+    expect(doc('document.replaced', 'Car Insurance', '2027-01-01')).toBe('replaced Car Insurance (now expires Jan 1, 2027)')
+    expect(doc('document.removed', 'CPR Certification', null)).toBe('removed CPR Certification')
+    expect(
+      describeHistory({ action: 'reminder.sent', changes: { reminder: { from: null, to: ['TB Test', 'Car Insurance'] } } }),
+    ).toBe('sent a reminder about TB Test, Car Insurance')
+  })
+
   it('falls back to the raw action for anything new', () => {
     expect(describeHistory({ action: 'something.new', changes: null })).toBe('something.new')
+  })
+
+  it('describes the onboarding packet', () => {
+    expect(describeHistory({ action: 'packet.sent', changes: { packet_link: { from: null, to: 'nia@example.com' } } })).toBe(
+      'emailed the onboarding link to nia@example.com',
+    )
+    expect(describeHistory({ action: 'packet.send_failed', changes: {} })).toBe(
+      'tried to email the onboarding link, but it failed',
+    )
+    expect(describeHistory({ action: 'form.signed', changes: { form: { from: null, to: 'Employment Application' } } })).toBe(
+      'signed the Employment Application',
+    )
   })
 })

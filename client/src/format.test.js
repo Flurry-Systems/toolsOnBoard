@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { documentStatus, formatDate } from './format.js'
+import { addMonths, documentStatus, formatDate } from './format.js'
 
 describe('formatDate', () => {
   it('formats a date without shifting the day', () => {
@@ -57,5 +57,14 @@ describe('documentStatus', () => {
     expect(
       documentStatus({ ...allGood, docs_missing: 3, docs_missing_names: ['A', 'B', 'C'], next_expiry: null }).text,
     ).toBe('3 documents missing')
+  })
+})
+
+describe('addMonths', () => {
+  it('adds months the same way the database does', () => {
+    expect(addMonths('2026-03-15', 24)).toBe('2028-03-15')
+    expect(addMonths('2026-11-30', 3)).toBe('2027-02-28')
+    expect(addMonths('2027-01-31', 1)).toBe('2027-02-28')
+    expect(addMonths('2028-01-31', 1)).toBe('2028-02-29') // leap year
   })
 })

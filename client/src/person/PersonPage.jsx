@@ -7,6 +7,7 @@ import DetailsCard from './DetailsCard.jsx'
 import DocumentsCard from './DocumentsCard.jsx'
 import HistoryCard from './HistoryCard.jsx'
 import NotesCard from './NotesCard.jsx'
+import PacketCard from './PacketCard.jsx'
 import StatusActions from './StatusActions.jsx'
 import SupervisorsCard from './SupervisorsCard.jsx'
 import './PersonPage.css'
@@ -46,10 +47,12 @@ function PersonPage() {
     }
   }, [id])
 
-  // Each change: send it, then reload the page. Errors go back to the card that asked.
+  // Each change: send it, then reload the page. Errors go back to the card that
+  // asked; the server's answer is returned for cards that need it.
   async function change(path, method, body) {
-    await api(`/staff/${id}${path}`, { method, body })
+    const result = await api(`/staff/${id}${path}`, { method, body })
     setPage(await api(`/staff/${id}`))
+    return result
   }
 
   const backLink = (
@@ -121,7 +124,26 @@ function PersonPage() {
           can={can}
           onToggle={(taskId, done) => change(`/tasks/${taskId}`, 'PUT', { done })}
         />
-        <DocumentsCard documents={page.documents} warningDays={page.warningDays} />
+        <DocumentsCard
+          person={person}
+          documents={page.documents}
+          reminders={page.reminders}
+          emailConfigured={page.emailConfigured}
+          warningDays={page.warningDays}
+          can={can}
+          onUpload={(typeId, form) => change(`/documents/${typeId}`, 'POST', form)}
+          onRemove={(typeId) => change(`/documents/${typeId}`, 'DELETE')}
+          onRemind={(message) => change('/reminders', 'POST', { message })}
+        />
+        {page.packet && (
+          <PacketCard
+            person={person}
+            packet={page.packet}
+            can={can}
+            emailConfigured={page.emailConfigured}
+            onSend={() => change('/packet', 'POST')}
+          />
+        )}
         <NotesCard notes={page.notes} can={can} onAdd={(body) => change('/notes', 'POST', { body })} />
         <HistoryCard history={page.history} />
       </div>

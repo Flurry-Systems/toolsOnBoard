@@ -81,6 +81,10 @@ describe('person page API', () => {
       });
 
       assert.deepEqual(page.can, {
+        manageDocuments: true,
+        sendReminders: true,
+        sendPacket: true,
+        viewSignedForms: true,
         editDetails: true,
         changeRole: true,
         changeStatus: true,
@@ -96,11 +100,22 @@ describe('person page API', () => {
       assert.ok(!options.includes('Nia Newhire'));
     });
 
-    it('lets managers view, but not change anything here', async () => {
+    it('lets managers look after documents and the onboarding packet, but nothing else', async () => {
       const agent = await loggedInAgent(manager);
       const res = await agent.get(`/api/staff/${nia.id}`).expect(200);
-      assert.ok(Object.values(res.body.can).every((allowed) => allowed === false));
+      const { manageDocuments, sendReminders, sendPacket, viewSignedForms, ...everythingElse } = res.body.can;
+      assert.equal(manageDocuments, true);
+      assert.equal(sendReminders, true);
+      assert.equal(sendPacket, true);
+      assert.equal(viewSignedForms, true);
+      assert.ok(Object.values(everythingElse).every((allowed) => allowed === false));
       assert.deepEqual(res.body.supervisorOptions, []);
+    });
+
+    it('lets supervisors view only', async () => {
+      const agent = await loggedInAgent(supervisor);
+      const res = await agent.get(`/api/staff/${nia.id}`).expect(200);
+      assert.ok(Object.values(res.body.can).every((allowed) => allowed === false));
     });
 
     it("lets supervisors view their team, but not people outside it", async () => {

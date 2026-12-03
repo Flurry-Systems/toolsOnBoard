@@ -247,3 +247,86 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+.documents-card {
+  grid-column: 1 / -1; /* full width: it has the most to show */
+}
+
+.doc-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.doc-actions > * + * {
+  margin-left: 0.9rem;
+}
+
+.link-danger {
+  color: #b91c1c;
+}
+
+.upload-form,
+.reminder-form {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 1rem;
+}
+
+.upload-form .field:first-child {
+  margin-top: 0;
+}
+
+.upload-form input[type='file'] {
+  font: inherit;
+  font-weight: 400;
+}
+
+.reminders {
+  margin-top: 1rem;
+  border-top: 1px solid #f1f5f9;
+  padding-top: 1rem;
+}
+
+.reminder-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.reminder-start .button {
+  margin-top: 0;
+}
+
+.reminder-docs {
+  margin: 0.5rem 0 0;
+}
+
+.reminder-form textarea {
+  font: inherit;
+  font-weight: 400;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  resize: vertical;
+}
+
+.reminder-history h3 {
+  font-size: 0.95rem;
+  margin: 1rem 0 0.25rem;
+}
+
+/* Onboarding packet */
+.packet-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.packet-row .button {
+  margin-top: 0;
+  text-decoration: none;
+  white-space: nowrap;
+}

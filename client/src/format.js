@@ -67,3 +67,15 @@ export function formatDateTime(timestamp) {
 export function formatDay(timestamp) {
   return new Date(timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
+
+// '2026-03-15' + 24 months -> '2028-03-15'. Like the database, a day that
+// doesn't exist in the target month moves back (Jan 31 + 1 month = Feb 28).
+export function addMonths(isoDate, months) {
+  const [year, month, day] = isoDate.split('-').map(Number)
+  const target = new Date(year, month - 1 + months, 1)
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate()
+  target.setDate(Math.min(day, lastDay))
+  return [target.getFullYear(), target.getMonth() + 1, target.getDate()]
+    .map((n) => String(n).padStart(2, '0'))
+    .join('-')
+}
