@@ -69,6 +69,12 @@ h1 {
   cursor: pointer;
 }
 
+/* Links styled as buttons (e.g. "Agency settings"). */
+a.button {
+  display: inline-block;
+  text-decoration: none;
+}
+
 .button:disabled {
   opacity: 0.6;
   cursor: default;

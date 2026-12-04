@@ -3,6 +3,7 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import pool from './db.js';
+import agencyRoutes from './routes/agency.js';
 import authRoutes from './routes/auth.js';
 import brandingRoutes from './routes/branding.js';
 import internalRoutes from './routes/internal.js';
@@ -24,6 +25,7 @@ app.use('/api/packet', packetRoutes);
 app.use(express.json());
 app.use(cookieParser());
 
+app.use('/api/agency', agencyRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/branding', brandingRoutes);
 app.use('/api/internal', internalRoutes);

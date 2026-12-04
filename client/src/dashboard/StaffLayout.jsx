@@ -15,6 +15,11 @@ function StaffLayout({ user, onLogout }) {
           <span>
             {user.full_name} · {ROLE_LABELS[user.role]}
           </span>
+          {user.role === 'admin' && (
+            <Link to="/settings" className="button button-secondary button-small">
+              Agency settings
+            </Link>
+          )}
           <button className="button button-secondary button-small" onClick={onLogout}>
             Log out
           </button>

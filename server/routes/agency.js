@@ -1,0 +1,87 @@
+// The agency settings page (admins only). Everything here works on the
+// signed-in admin's own agency; there's no agency id in the address, so one
+// agency can never reach another's settings.
+import { Router } from 'express';
+import multer from 'multer';
+import { requireAuth, requireRole } from '../middleware/auth.js';
+import {
+  getAgencySettings,
+  MAX_LOGO_BYTES,
+  sendTestEmail,
+  setLogo,
+  updateAgencySettings,
+} from '../services/agencySettings.js';
+import { ValidationError } from '../services/validation.js';
+
+const router = Router();
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_LOGO_BYTES, files: 1 },
+}).single('file');
+
+function receiveLogo(req, res, next) {
+  upload(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'The logo is too big. The limit is 1 MB.' });
+    if (err instanceof multer.MulterError) return res.status(400).json({ error: 'Upload one image at a time' });
+    next(err);
+  });
+}
+
+function handle(work) {
+  return async (req, res) => {
+    try {
+      await work(req, res);
+    } catch (err) {
+      if (err instanceof ValidationError) return res.status(err.status).json({ error: err.message });
+      throw err;
+    }
+  };
+}
+
+router.use(requireAuth, requireRole('admin'));
+
+// GET /api/agency -> the settings page
+router.get(
+  '/',
+  handle(async (req, res) => {
+    res.json({ settings: await getAgencySettings(req.user) });
+  }),
+);
+
+// PATCH /api/agency { displayName, brandColor, formsInboxEmail }
+router.patch(
+  '/',
+  handle(async (req, res) => {
+    res.json({ settings: await updateAgencySettings(req.user, req.body ?? {}) });
+  }),
+);
+
+// PUT /api/agency/logo (form data: file)
+router.put(
+  '/logo',
+  receiveLogo,
+  handle(async (req, res) => {
+    if (!req.file) return res.status(400).json({ error: 'Choose an image to upload' });
+    res.json({ settings: await setLogo(req.user, req.file) });
+  }),
+);
+
+// DELETE /api/agency/logo
+router.delete(
+  '/logo',
+  handle(async (req, res) => {
+    res.json({ settings: await setLogo(req.user, null) });
+  }),
+);
+
+// POST /api/agency/test-email -> a test email to the office forms inbox
+router.post(
+  '/test-email',
+  handle(async (req, res) => {
+    res.json(await sendTestEmail(req.user));
+  }),
+);
+
+export default router;

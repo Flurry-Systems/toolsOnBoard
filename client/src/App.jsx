@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from './api.js'
 import { Navigate, Route, Routes } from 'react-router'
+import AgencySettingsPage from './agency/AgencySettingsPage.jsx'
 import Login from './Login.jsx'
 import Dashboard from './dashboard/Dashboard.jsx'
 import StaffLayout from './dashboard/StaffLayout.jsx'
@@ -50,6 +51,7 @@ function SignedInApp() {
         <Route element={<StaffLayout user={user} onLogout={handleLogout} />}>
           <Route index element={<Dashboard user={user} />} />
           <Route path="staff/:id" element={<PersonPage />} />
+          {user.role === 'admin' && <Route path="settings" element={<AgencySettingsPage />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
