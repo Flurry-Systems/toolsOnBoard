@@ -9,7 +9,8 @@
 //
 // Rule: no form may ask for SSN, bank details or W-4 data. A test enforces it.
 
-const YES_NO = ['Yes', 'No'];
+import { APPLICATION_CERTIFICATION, APPLICATION_FIELDS, APPLICATION_INTRO } from './applicationForm.js';
+import { APPLICATION_LAYOUT, LAYOUT_NAME, PAGE_COUNT, SIGNING_PLACES } from './applicationLayout.js';
 
 export const CONSENT_TEXT =
   'I agree to sign this form electronically. I understand my electronic signature is legally the same as ' +
@@ -19,45 +20,27 @@ export const CONSENT_TEXT =
 export const FORMS = [
   {
     key: 'application',
-    version: '2026-12-draft',
+    version: '2026-12-paychex-11-21',
     title: 'Employment Application',
-    intro: 'Tell us about yourself. Fields marked "optional" can be left blank.',
+    intro: APPLICATION_INTRO,
     officeEmail: 'link',
-    // PLACEHOLDER questions until the agency's own application is added.
-    // Deliberately absent: SSN, date of birth, and criminal history (California's
-    // Fair Chance Act bars asking about convictions before a job offer).
-    fields: [
-      { name: 'legal_name', label: 'Full legal name', type: 'text', required: true },
-      { name: 'other_names', label: 'Other names you have used', type: 'text' },
-      { name: 'street', label: 'Street address', type: 'text', required: true },
-      { name: 'city', label: 'City', type: 'text', required: true },
-      { name: 'state', label: 'State', type: 'text', required: true, maxLength: 30 },
-      { name: 'zip', label: 'ZIP code', type: 'text', required: true, maxLength: 10 },
-      { name: 'phone', label: 'Phone', type: 'tel', required: true, maxLength: 30 },
-      { name: 'email', label: 'Personal email', type: 'email', required: true },
-      { name: 'position', label: 'Position applied for', type: 'text', required: true },
-      { name: 'available_from', label: 'Date you can start', type: 'date', required: true },
-      { name: 'over_18', label: 'Are you 18 or older?', type: 'choice', options: YES_NO, required: true },
-      {
-        name: 'work_authorized',
-        label: 'Are you legally allowed to work in the United States?',
-        type: 'choice',
-        options: YES_NO,
-        required: true,
-      },
-      {
-        name: 'drivers_license',
-        label: "Do you have a valid driver's license and car insurance?",
-        type: 'choice',
-        options: YES_NO,
-        required: true,
-      },
-      { name: 'experience', label: 'Work experience (employer, job title, dates)', type: 'textarea', required: true },
-      { name: 'references', label: 'References (name, relationship, phone)', type: 'textarea' },
-    ],
-    acknowledgment:
-      'I certify that the information in this application is true and complete. I understand that false or ' +
-      'missing information may be grounds for not hiring me, or for ending my employment.',
+    // When the agency has added its blank application as
+    // form-files/org-<id>/employment-application.pdf, the answers are written
+    // onto it (see applicationLayout.js). Otherwise a plain PDF is made.
+    template: {
+      file: 'employment-application.pdf',
+      name: LAYOUT_NAME,
+      pageCount: PAGE_COUNT,
+      layout: APPLICATION_LAYOUT,
+      places: SIGNING_PLACES,
+    },
+    fields: APPLICATION_FIELDS,
+    acknowledgment: APPLICATION_CERTIFICATION,
+    // Printed on the signature record for the office.
+    recordNotes: (answers) =>
+      answers.minor_work_certificate && answers.minor_work_certificate !== 'N/A'
+        ? ['The applicant is under 18: a parent or legal guardian must sign page 4 of the printed copy.']
+        : [],
   },
   {
     key: 'handbook_ack',
@@ -79,7 +62,7 @@ export function findForm(key) {
   return FORMS.find((form) => form.key === key) ?? null;
 }
 
-const LIMITS = { text: 200, email: 200, tel: 30, date: 10, textarea: 3000, choice: 20 };
+const LIMITS = { text: 200, email: 200, tel: 30, date: 10, textarea: 3000, choice: 20, checkbox: 3 };
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -92,6 +75,11 @@ export function checkAnswers(form, input) {
 
   for (const field of form.fields) {
     const raw = source[field.name];
+    if (field.type === 'checkbox') {
+      // A tick box: ticked is 'Yes', anything else is unticked.
+      answers[field.name] = raw === true || raw === 'Yes' ? 'Yes' : '';
+      continue;
+    }
     const value = typeof raw === 'string' ? raw.trim() : '';
     answers[field.name] = value;
 
@@ -116,5 +104,6 @@ export function checkAnswers(form, input) {
 // What the signing page needs to show a form (no server-only details).
 export function publicForm(form) {
   const { key, version, title, intro, fields, acknowledgment, showsHandbook = false } = form;
+  // intro and acknowledgment may have several paragraphs, separated by blank lines.
   return { key, version, title, intro, fields, acknowledgment, showsHandbook };
 }

@@ -2,26 +2,16 @@
 // statement they agreed to, their signature, and a final "signature record"
 // page showing when, where and on what device they signed.
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
+import { fillAnswers, fillSignature } from './fillTemplate.js';
+import { pdfSafe } from './pdfText.js';
 
 const PAGE = { width: 612, height: 792 }; // US Letter, in points (1/72 inch)
 const MARGIN = 54;
 const TEXT_WIDTH = PAGE.width - MARGIN * 2;
 const GREY = rgb(0.35, 0.35, 0.35);
 
-// The built-in PDF fonts only know Western European letters (é, ñ, ü are fine).
-// Swap typographic punctuation for plain versions and anything else for '?',
-// so an unusual character can never stop a PDF from being made.
-const REPLACEMENTS = { '‘': "'", '’': "'", '“': '"', '”': '"', '–': '-', '—': '-', '…': '...', '\t': ' ' };
-export function pdfSafe(text) {
-  return [...String(text ?? '').replace(/\r\n?/g, '\n')]
-    .map((ch) => {
-      if (REPLACEMENTS[ch]) return REPLACEMENTS[ch];
-      const code = ch.codePointAt(0);
-      if (ch === '\n' || (code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code <= 0xff)) return ch;
-      return '?';
-    })
-    .join('');
-}
+// pdfSafe lives in pdfText.js (shared with fillTemplate.js); re-exported for tests.
+export { pdfSafe };
 
 // Formats a moment the way the signer saw it, e.g. "Dec 3, 2026, 2:15:09 PM PST".
 function localTime(date, timeZone) {
@@ -101,42 +91,40 @@ class Writer {
   }
 }
 
-// signature: { method: 'typed' | 'drawn', name, png (Buffer, drawn only) }
-// record:    { signedAt (Date), timeZone, ipAddress, userAgent, consentText, handbookSha256 }
-// Returns the PDF as a Buffer.
-export async function buildSignedPdf({ organizationName, form, person, answers, signature, record }) {
-  const doc = await PDFDocument.create();
-  const fonts = {
-    regular: await doc.embedFont(StandardFonts.Helvetica),
-    bold: await doc.embedFont(StandardFonts.HelveticaBold),
-    script: await doc.embedFont(StandardFonts.TimesRomanItalic),
-  };
+// The agency's blank form, if this form has one and the file looks right
+// (same number of pages as the layout expects). Otherwise null.
+async function loadTemplate(form, templatePdf) {
+  if (!form.template || !templatePdf) return null;
+  const doc = await PDFDocument.load(templatePdf);
+  if (doc.getPageCount() !== form.template.pageCount) {
+    console.warn(
+      `The ${form.title} template has ${doc.getPageCount()} pages, not ${form.template.pageCount}; using the plain layout.`,
+    );
+    return null;
+  }
+  return doc;
+}
+
+// The plain layout: question, answer, question, answer..., then the
+// statement and signature.
+async function writePlainForm(doc, fonts, { organizationName, form, answers, signature, record }) {
   const w = new Writer(doc, fonts);
-
-  doc.setTitle(pdfSafe(`${form.title} - ${person.full_name}`));
-  doc.setAuthor(pdfSafe(signature.name));
-  doc.setSubject(pdfSafe(`${form.key} ${form.version}`));
-  doc.setCreator(pdfSafe(organizationName));
-  doc.setCreationDate(record.signedAt);
-  doc.setModificationDate(record.signedAt);
-
-  // Heading
   w.text(organizationName, { size: 10, color: GREY, gapAfter: 2 });
   w.text(form.title, { font: fonts.bold, size: 18, gapAfter: 2 });
   w.text(`Form version ${form.version}`, { size: 9, color: GREY, gapAfter: 8 });
   w.rule();
 
-  // Answers
   for (const field of form.fields) {
     w.text(field.label, { font: fonts.bold, size: 9, color: GREY, gapAfter: 1 });
     w.text(answers[field.name] || '(left blank)', { size: 11, gapAfter: 8 });
   }
   if (form.fields.length) w.rule();
 
-  // What they agreed to, and their signature, kept together on one page.
+  // The statement and the signature, kept together where they fit on one page.
   const SIGNATURE_BLOCK = 130;
-  w.ensureRoom(w.wrap(form.acknowledgment, fonts.regular, 11).length * 11 * 1.3 + 16 + SIGNATURE_BLOCK);
+  w.ensureRoom(Math.min(w.wrap(form.acknowledgment, fonts.regular, 11).length * 11 * 1.3 + 16 + SIGNATURE_BLOCK, 600));
   w.text(form.acknowledgment, { size: 11, gapAfter: 16 });
+  w.ensureRoom(SIGNATURE_BLOCK);
   w.text('Signature', { font: fonts.bold, size: 9, color: GREY, gapAfter: 4 });
   if (signature.method === 'drawn') {
     const image = await doc.embedPng(signature.png);
@@ -148,15 +136,56 @@ export async function buildSignedPdf({ organizationName, form, person, answers, 
     w.text(signature.name, { font: fonts.script, size: 26, gapAfter: 2 });
   }
   w.rule();
-  w.text(`Signed electronically by ${signature.name} on ${localTime(record.signedAt, record.timeZone)}`, {
-    size: 10,
-  });
+  w.text(`Signed electronically by ${signature.name} on ${localTime(record.signedAt, record.timeZone)}`, { size: 10 });
+}
+
+// signature:   { method: 'typed' | 'drawn', name, png (Buffer, drawn only) }
+// record:      { signedAt (Date), timeZone, ipAddress, userAgent, consentText,
+//                sourceFiles: [{ label, sha256 }], notes: [text] }
+// templatePdf: the agency's blank form (Buffer), for forms that have a layout
+// Returns the PDF as a Buffer.
+export async function buildSignedPdf({ organizationName, form, person, answers, signature, record, templatePdf = null }) {
+  const template = await loadTemplate(form, templatePdf);
+  const doc = template ?? (await PDFDocument.create());
+  const fonts = {
+    regular: await doc.embedFont(StandardFonts.Helvetica),
+    bold: await doc.embedFont(StandardFonts.HelveticaBold),
+    script: await doc.embedFont(StandardFonts.TimesRomanItalic),
+  };
+
+  doc.setTitle(pdfSafe(`${form.title} - ${person.full_name}`));
+  doc.setAuthor(pdfSafe(signature.name));
+  doc.setSubject(pdfSafe(`${form.key} ${form.version}`));
+  doc.setCreator(pdfSafe(organizationName));
+  doc.setProducer(pdfSafe(organizationName));
+  doc.setCreationDate(record.signedAt);
+  doc.setModificationDate(record.signedAt);
+
+  if (template) {
+    // Answers and signature written onto the agency's own form.
+    const pages = doc.getPages();
+    const overflow = fillAnswers(pages, fonts, form.fields, form.template.layout, answers);
+    await fillSignature(doc, pages, fonts, form.template.places, signature, record);
+
+    if (overflow.length) {
+      const w = new Writer(doc, fonts);
+      w.text(`${form.title}: continuation page`, { font: fonts.bold, size: 16, gapAfter: 4 });
+      w.text(`Answers by ${person.full_name} that did not fit on the form.`, { size: 10, color: GREY, gapAfter: 10 });
+      for (const { label, value } of overflow) {
+        w.text(label, { font: fonts.bold, size: 9, color: GREY, gapAfter: 1 });
+        w.text(value, { size: 11, gapAfter: 8 });
+      }
+    }
+  } else {
+    await writePlainForm(doc, fonts, { organizationName, form, answers, signature, record });
+  }
 
   // The signature record: the evidence of who signed, when, and how.
-  w.newPage();
+  const w = new Writer(doc, fonts);
   w.text('Electronic signature record', { font: fonts.bold, size: 16, gapAfter: 10 });
   const rows = [
     ['Document', `${form.title} (version ${form.version})`],
+    ...(template ? [['Printed on', `${form.template.name}: the agency's own form, filled in by the app`]] : []),
     ['Agency', organizationName],
     ['Employee record', `${person.full_name} (#${person.id})`],
     ['Signed by', signature.name],
@@ -166,9 +195,9 @@ export async function buildSignedPdf({ organizationName, form, person, answers, 
     ['IP address', record.ipAddress || 'Unknown'],
     ['Device / browser', record.userAgent || 'Unknown'],
     ['Agreed to sign electronically', `Yes (ticked a checkbox): "${record.consentText}"`],
+    ...(record.sourceFiles ?? []).map(({ label, sha256 }) => [`${label} fingerprint (SHA-256)`, sha256]),
+    ...(record.notes ?? []).map((note) => ['Note for the office', note]),
   ];
-  if (record.handbookSha256) rows.push(['Handbook file fingerprint (SHA-256)', record.handbookSha256]);
-
   for (const [label, value] of rows) {
     w.text(label, { font: fonts.bold, size: 9, color: GREY, gapAfter: 1 });
     w.text(value, { size: 10, gapAfter: 7 });

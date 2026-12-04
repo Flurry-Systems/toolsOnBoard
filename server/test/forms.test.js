@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { PDFDocument } from 'pdf-lib';
+import { APPLICATION_LAYOUT, SIGNING_PLACES } from '../services/applicationLayout.js';
 import { checkAnswers, findForm, FORMS } from '../services/forms.js';
 import { buildSignedPdf, pdfSafe } from '../services/signedPdf.js';
 
@@ -29,6 +30,51 @@ describe('form definitions', () => {
   });
 });
 
+describe('application layout', () => {
+  const application = findForm('application');
+
+  it('has a place on the paper form for every question, and no places for questions that do not exist', () => {
+    const fieldNames = application.fields.map((f) => f.name).sort();
+    assert.deepEqual(Object.keys(APPLICATION_LAYOUT).sort(), fieldNames);
+  });
+
+  it('has a tick box for every option of every multiple-choice question', () => {
+    for (const field of application.fields.filter((f) => f.type === 'choice')) {
+      const place = APPLICATION_LAYOUT[field.name];
+      if (place.kind !== 'boxes') continue; // e.g. education's Y/N is written in a table cell
+      assert.deepEqual(Object.keys(place.boxes).sort(), [...field.options].sort(), field.name);
+    }
+  });
+
+  it('keeps every place on a US Letter page, with room to write', () => {
+    const points = (place) => [
+      ...(place.x !== undefined ? [[place.x, place.y ?? place.top], [place.maxX, place.y ?? place.bottom]] : []),
+      ...(place.lines ?? []).flatMap((l) => [[l.x, l.y], [l.maxX, l.y]]),
+      ...Object.values(place.boxes ?? {}),
+      ...['area', 'number', 'prefix', 'line'].flatMap((k) => (place[k] ? [[place[k][0], place.y], [place[k][1], place.y]] : [])),
+      ...(place.parts ?? []).flatMap(([x, maxX]) => [[x, place.y], [maxX, place.y]]),
+    ];
+    for (const [name, place] of Object.entries({ ...APPLICATION_LAYOUT, ...SIGNING_PLACES })) {
+      assert.ok(place.page >= 0 && place.page <= 3, name);
+      for (const [x, y] of points(place)) {
+        assert.ok(x >= 0 && x <= 612 && y >= 0 && y <= 792, `${name} is off the page`);
+      }
+      if (place.x !== undefined) assert.ok(place.maxX > place.x, `${name} has no room`);
+    }
+  });
+
+  it('asks for no criminal history (California Fair Chance Act)', () => {
+    for (const field of application.fields) {
+      assert.ok(!/convict|arrest|criminal|felony|misdemeanor/i.test(field.label), field.label);
+    }
+  });
+
+  it('tells the office when a parent or guardian must also sign', () => {
+    assert.deepEqual(application.recordNotes({ minor_work_certificate: 'N/A' }), []);
+    assert.match(application.recordNotes({ minor_work_certificate: 'Yes' })[0], /parent or legal guardian must sign/);
+  });
+});
+
 describe('checkAnswers', () => {
   const form = {
     fields: [
@@ -51,6 +97,14 @@ describe('checkAnswers', () => {
     });
   });
 
+  it('treats a tick box as ticked ("Yes") or not ("")', () => {
+    const withBox = { fields: [{ name: 'waive', type: 'checkbox' }] };
+    assert.deepEqual(checkAnswers(withBox, { waive: true }).answers, { waive: 'Yes' });
+    assert.deepEqual(checkAnswers(withBox, { waive: 'Yes' }).answers, { waive: 'Yes' });
+    assert.deepEqual(checkAnswers(withBox, { waive: 'yes please' }).answers, { waive: '' });
+    assert.deepEqual(checkAnswers(withBox, {}).answers, { waive: '' });
+  });
+
   it('copes with no answers at all', () => {
     assert.deepEqual(checkAnswers(form, null).errors, { name: 'This is required', adult: 'This is required' });
   });
@@ -65,8 +119,8 @@ describe('signed PDF', () => {
   it('builds a PDF from unusual answers: emoji, long words, many lines', async () => {
     const form = { ...findForm('application') };
     const answers = Object.fromEntries(form.fields.map((f) => [f.name, '']));
-    answers.legal_name = 'Nguyễn Thị 🌸';
-    answers.experience = `${'x'.repeat(400)}\n${'Lots of lines\n'.repeat(80)}`;
+    answers.applicant_name = 'Nguyễn Thị 🌸';
+    answers.skills = `${'x'.repeat(400)}\n${'Lots of lines\n'.repeat(80)}`;
 
     const pdf = await buildSignedPdf({
       organizationName: 'World of Hope',

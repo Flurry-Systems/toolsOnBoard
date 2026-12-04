@@ -199,4 +199,55 @@ describe('PacketPage', () => {
     expect(await screen.findByRole('img', { name: 'World of Hope' })).toHaveAttribute('src', '/api/branding/logo/4?v=1')
     expect(screen.queryByText('Powered by Flurry Systems')).toBeNull()
   })
+
+  it('groups questions under headings, shows hints, and sends tick boxes as Yes or blank', async () => {
+    const user = userEvent.setup()
+    const form = {
+      ...APPLICATION,
+      intro: 'Please answer all questions.\n\nTHIS APPLICATION FOR EMPLOYMENT IS NOT AN EMPLOYMENT CONTRACT.',
+      acknowledgment: 'I certify this is true.\n\nThis company is an at-will employer.',
+      fields: [
+        { name: 'applicant_name', label: 'Applicant name (your full legal name)', type: 'text', required: true, section: 'About you' },
+        {
+          name: 'work_eligible',
+          label: 'Can you prove you are eligible to work in the U.S.?',
+          hint: 'Everyone hired fills out Form I-9.',
+          type: 'choice',
+          options: ['Yes', 'No'],
+          required: true,
+          section: 'Work and availability',
+        },
+        { name: 'waive_public_records', label: 'I waive my right to the disclosure', type: 'checkbox', section: 'Disclosure' },
+      ],
+    }
+    const fetch = mockFetch({
+      [`GET ${URL}`]: { body: { ...packet(), forms: [{ ...form, signed_at: null }] } },
+      [`POST ${URL}/forms/application`]: { status: 201, body: { signedAt: '2026-12-03T18:00:00Z' } },
+    })
+    renderPacket()
+
+    await user.click(await screen.findByRole('button', { name: 'Fill out and sign' }))
+    const signForm = screen.getByRole('form', { name: 'Employment Application' })
+
+    expect(within(signForm).getByText('THIS APPLICATION FOR EMPLOYMENT IS NOT AN EMPLOYMENT CONTRACT.')).toBeInTheDocument()
+    expect(within(signForm).getByRole('region', { name: 'About you' })).toHaveTextContent('Applicant name')
+    expect(within(signForm).getByRole('region', { name: 'Work and availability' })).toHaveTextContent('Everyone hired fills out Form I-9.')
+    // The statement being signed, paragraph by paragraph.
+    const statement = within(signForm).getByLabelText('Statement you are signing')
+    expect(statement.querySelectorAll('p')).toHaveLength(2)
+
+    await user.type(within(signForm).getByLabelText(/Applicant name/), 'Nia Newhire')
+    await user.click(within(signForm).getByRole('radio', { name: 'Yes' }))
+    await user.click(within(signForm).getByRole('checkbox', { name: /I waive my right/ }))
+    await user.type(within(signForm).getByLabelText('Your full name'), 'Nia Newhire')
+    await user.click(within(signForm).getByRole('checkbox', { name: /I agree/ }))
+    await user.click(within(signForm).getByRole('button', { name: 'Sign and submit' }))
+
+    await screen.findByRole('status')
+    expect(sentBody(fetch, `${URL}/forms/application`).answers).toEqual({
+      applicant_name: 'Nia Newhire',
+      work_eligible: 'Yes',
+      waive_public_records: 'Yes',
+    })
+  })
 })

@@ -120,3 +120,35 @@
   margin-top: 1rem;
   font-weight: 600;
 }
+
+.form-section h3,
+.sign-form > h3 {
+  margin: 2rem 0 0;
+  font-size: 1.05rem;
+  color: var(--brand-text, #0f172a);
+}
+
+.form-section .form-grid > .wide {
+  grid-column: 1 / -1;
+}
+
+.field-hint {
+  font-weight: 400;
+  font-size: 0.9rem;
+  color: #64748b;
+}
+
+.form-intro .subtext {
+  margin-top: 0.6rem;
+}
+
+/* The statement being signed can be long (the whole Applicant Certification). */
+.statement {
+  max-height: 22rem;
+  overflow-y: auto;
+  margin-top: 0.75rem;
+}
+
+.statement p + p {
+  margin-top: 0.75rem;
+}

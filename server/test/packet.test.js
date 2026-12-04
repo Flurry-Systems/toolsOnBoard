@@ -38,20 +38,27 @@ function makePng(width = 40, height = 12) {
 }
 const PNG_DATA_URL = `data:image/png;base64,${makePng().toString('base64')}`;
 
+// The required answers of the real application, plus a few optional ones.
 const APPLICATION = {
-  legal_name: 'Nia Grace Newhire',
+  applicant_name: 'Nia Grace Newhire',
+  phone: '559-555-0100',
   street: '12 Elm St',
   city: 'Fresno',
   state: 'CA',
   zip: '93701',
-  phone: '559-555-0100',
   email: 'nia@example.com',
-  position: 'Direct Support Professional',
-  available_from: '2030-01-05',
-  over_18: 'Yes',
-  work_authorized: 'Yes',
-  drivers_license: 'Yes',
-  experience: 'Caregiver, Sunny Homes, 2024-2026',
+  minor_work_certificate: 'N/A',
+  employment_type: 'Full-time',
+  overtime: 'Yes',
+  start_date: '2030-01-05',
+  work_eligible: 'Yes',
+  applied_before: 'No',
+  employed_before: 'No',
+  other_commitments: 'No',
+  terminated_before: 'No',
+  resign_choice: 'No',
+  emp1_name: 'Sunny Homes',
+  emp1_title: 'Caregiver',
 };
 
 function signBody(overrides = {}) {
@@ -297,7 +304,7 @@ describe('onboarding packet', () => {
       const row = await signedRow(person.id, 'application');
       assert.equal(row.signer_name, 'Nia Newhire');
       assert.equal(row.signature_method, 'typed');
-      assert.equal(row.form_version, '2026-12-draft');
+      assert.equal(row.form_version, '2026-12-paychex-11-21');
       assert.match(row.consent_text, /^I agree to sign this form electronically/);
       assert.equal(row.time_zone, 'America/Los_Angeles');
       assert.match(row.user_agent, /iPhone/);
@@ -346,13 +353,13 @@ describe('onboarding packet', () => {
       const token = await sendLink(t, person);
       const res = await request(app)
         .post(`/api/packet/${token}/forms/application`)
-        .send(signBody({ answers: { ...APPLICATION, legal_name: ' ', email: 'nope', over_18: 'Maybe', available_from: '2030-13-45' } }))
+        .send(signBody({ answers: { ...APPLICATION, applicant_name: ' ', email: 'nope', overtime: 'Maybe', start_date: '2030-13-45' } }))
         .expect(400);
       assert.deepEqual(res.body.fields, {
-        legal_name: 'This is required',
+        applicant_name: 'This is required',
         email: 'Enter a valid email address',
-        over_18: 'Choose one of the options',
-        available_from: 'Enter a valid date',
+        overtime: 'Choose one of the options',
+        start_date: 'Enter a valid date',
       });
       assert.equal(await signedRow(person.id, 'application'), undefined);
     });
@@ -401,6 +408,63 @@ describe('onboarding packet', () => {
       const person = await newHire();
       const token = await sendLink(t, person);
       await request(app).post(`/api/packet/${token}/forms/w4`).send(signBody()).expect(404);
+    });
+  });
+
+  describe("filling in the agency's own application form", () => {
+    // A stand-in for the agency's blank PDF: the right number of US Letter pages.
+    async function blankForm(pages) {
+      const doc = await PDFDocument.create();
+      for (let i = 0; i < pages; i++) doc.addPage([612, 792]);
+      return Buffer.from(await doc.save());
+    }
+
+    async function withTemplate(pdf, work) {
+      const dir = path.join(formFilesDir, `org-${org.id}`);
+      await mkdir(dir, { recursive: true });
+      await writeFile(path.join(dir, 'employment-application.pdf'), pdf);
+      try {
+        await work();
+      } finally {
+        await rm(dir, { recursive: true });
+      }
+    }
+
+    async function signedPdf(personId) {
+      const { file_key } = await signedRow(personId, 'application');
+      const fs = await import('node:fs/promises');
+      return PDFDocument.load(await fs.readFile(path.join(uploadDir, file_key)));
+    }
+
+    it('writes the answers onto the 4-page form, then adds the signature record', async (t) => {
+      await withTemplate(await blankForm(4), async () => {
+        const person = await newHire();
+        const token = await sendLink(t, person);
+        await request(app).post(`/api/packet/${token}/forms/application`).send(signBody()).expect(201);
+        assert.equal((await signedPdf(person.id)).getPageCount(), 5);
+        // Still only a print link to the office, never the form itself.
+        assert.equal(sentEmails.at(-1).attachments, undefined);
+      });
+    });
+
+    it('puts answers too long for their blank on a continuation page, never cutting them short', async (t) => {
+      await withTemplate(await blankForm(4), async () => {
+        const person = await newHire();
+        const token = await sendLink(t, person);
+        const answers = { ...APPLICATION, skills: 'Patient, kind and reliable. '.repeat(40) };
+        await request(app).post(`/api/packet/${token}/forms/application`).send(signBody({ answers })).expect(201);
+        assert.equal((await signedPdf(person.id)).getPageCount(), 6); // form + continuation + record
+      });
+    });
+
+    it('falls back to the plain layout if the file is not the expected form', async (t) => {
+      const warn = t.mock.method(console, 'warn', () => {});
+      await withTemplate(await blankForm(2), async () => {
+        const person = await newHire();
+        const token = await sendLink(t, person);
+        await request(app).post(`/api/packet/${token}/forms/application`).send(signBody()).expect(201);
+        assert.match(warn.mock.calls[0].arguments[0], /template has 2 pages, not 4/);
+      });
     });
   });
 

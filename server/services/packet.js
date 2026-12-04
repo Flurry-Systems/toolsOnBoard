@@ -10,6 +10,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PDFDocument } from 'pdf-lib';
 import pool from '../db.js';
 import { recordAudit } from './audit.js';
 import { renderBrandedEmail } from './brandedEmail.js';
@@ -28,18 +29,24 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
-// Each agency's handbook PDF lives at form-files/org-<id>/employee-handbook.pdf.
+// Each agency's own files live in form-files/org-<id>/, e.g. the handbook
+// (employee-handbook.pdf) and its blank application (employment-application.pdf).
 function formFilesDir() {
   return process.env.FORM_FILES_DIR || fileURLToPath(new URL('../form-files/', import.meta.url));
 }
 
-export async function readHandbook(organizationId) {
+// One of the agency's files, or null if they haven't added it.
+async function readFormFile(organizationId, fileName) {
   try {
-    return await readFile(path.join(formFilesDir(), `org-${Number(organizationId)}`, 'employee-handbook.pdf'));
+    return await readFile(path.join(formFilesDir(), `org-${Number(organizationId)}`, fileName));
   } catch (err) {
     if (err.code === 'ENOENT') return null;
     throw err;
   }
+}
+
+export function readHandbook(organizationId) {
+  return readFormFile(organizationId, 'employee-handbook.pdf');
 }
 
 // 'Mon, Dec 14, 2026'
@@ -276,31 +283,42 @@ export async function signForm(token, formKey, body, device, hostOrgId = null) {
   const signed = await signedAtByForm(person.id);
   if (signed[form.key]) throw new ValidationError(`You already signed the ${form.title}`, 409);
 
-  const handbook = form.showsHandbook ? await readHandbook(person.organization_id) : null;
+  // A drawn signature that starts like a PNG but is broken inside.
+  if (signature.method === 'drawn') {
+    try {
+      await (await PDFDocument.create()).embedPng(signature.png);
+    } catch {
+      throw new ValidationError("Your drawn signature couldn't be read. Clear it and sign again.");
+    }
+  }
+
+  const [handbook, templatePdf] = await Promise.all([
+    form.showsHandbook ? readHandbook(person.organization_id) : null,
+    form.template ? readFormFile(person.organization_id, form.template.file) : null,
+  ]);
   const record = {
     signedAt: new Date(),
     timeZone: checkTimeZone(body?.timeZone),
     ipAddress: device.ipAddress ?? null,
     userAgent: device.userAgent ? String(device.userAgent).slice(0, 500) : null,
     consentText: CONSENT_TEXT,
-    handbookSha256: handbook ? sha256(handbook) : null,
+    // Proof of exactly which handbook was read, and which blank form was filled in.
+    sourceFiles: [
+      ...(handbook ? [{ label: 'Handbook file', sha256: sha256(handbook) }] : []),
+      ...(templatePdf ? [{ label: 'Blank form file', sha256: sha256(templatePdf) }] : []),
+    ],
+    notes: form.recordNotes?.(checked.answers) ?? [],
   };
 
-  let pdf;
-  try {
-    pdf = await buildSignedPdf({
-      organizationName: person.organization_name,
-      form,
-      person,
-      answers: checked.answers,
-      signature,
-      record,
-    });
-  } catch (err) {
-    // A PNG that starts right but is broken inside.
-    if (signature.method === 'drawn') throw new ValidationError("Your drawn signature couldn't be read. Clear it and sign again.");
-    throw err;
-  }
+  const pdf = await buildSignedPdf({
+    organizationName: person.organization_name,
+    form,
+    person,
+    answers: checked.answers,
+    signature,
+    record,
+    templatePdf,
+  });
 
   const fileKey = await saveFile(pdf);
   let formId;
