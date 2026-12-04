@@ -1,12 +1,12 @@
-# Running toolOnboard on AWS Lightsail
+# Running toolOnboard on AWS (EC2 + RDS)
 
 How the live setup fits together:
 
 ```
  browser ──HTTPS──▶ Caddy (ports 80/443) ──┬─ web pages: /opt/toolonboard/client/dist
                                            └─ /api/... ──▶ Node server (127.0.0.1:3001, systemd)
-                                                                │
-                                                                └─SSL (certificate checked)─▶ Lightsail managed Postgres
+                         one EC2 instance                       │
+                                                                └─SSL (certificate checked)─▶ RDS PostgreSQL
 ```
 
 - **Caddy** is the only thing the internet can reach. It gets HTTPS
@@ -14,7 +14,7 @@ How the live setup fits together:
   (`organizations.custom_domain`). See [Caddyfile](Caddyfile).
 - **The Node server** listens on this machine only (127.0.0.1) and is kept
   running by systemd. See [toolonboard.service](toolonboard.service).
-- **The database** is a Lightsail managed Postgres. The server connects with
+- **The database** is Amazon RDS for PostgreSQL. The server connects with
   SSL and checks the database's certificate against Amazon's certificate
   bundle, so it can't be tricked into talking to an impostor.
 
@@ -30,37 +30,64 @@ In the commands below, replace:
 | Placeholder | What it is |
 |---|---|
 | `app.example.com` | our own app domain (where Flurry Systems' app lives) |
-| `DB_ENDPOINT` | the database's endpoint, from the Lightsail console |
-| `STATIC_IP` | the server's static IP |
+| `DB_ENDPOINT` | the database's endpoint, from the RDS console |
+| `ELASTIC_IP` | the server's Elastic IP (its fixed public address) |
+
+Do everything in **one AWS region** (top-right of the console), e.g. us-west-2.
 
 ---
 
 ## Part 1: First-time setup
 
-### 1. Create the database (Lightsail console)
+### 1. Create the server (EC2 console)
 
-1. **Databases → Create database**: PostgreSQL, the **same region** as the
-   server you'll create next. Pick the "Standard" plan for automatic backups.
-2. Note the **master username** (default `dbmasteruser`), the **password**, and
-   the **database name** (use `toolonboard`).
-3. Leave **Public mode off**. The server reaches it over Amazon's private
-   network, and nobody else can reach it at all.
-4. Once it's running, copy the **endpoint** (something like
-   `ls-abc123.xxxx.us-west-2.rds.amazonaws.com`). That's `DB_ENDPOINT`.
+1. **EC2 → Launch instance**:
+   - **Name:** `toolonboard`
+   - **Image:** **Ubuntu Server 24.04 LTS** (64-bit x86 or Arm both work)
+   - **Instance type:** at least **1 GB RAM** (`t3.micro`, or `t3.small` for
+     more headroom). Building the web pages needs the memory.
+   - **Key pair:** create one and keep the `.pem` file safe (it's the only way
+     to SSH in).
+   - **Network settings → Create security group** allowing only:
+     **SSH (22)** from **My IP**, **HTTP (80)** and **HTTPS (443)** from
+     anywhere. Do **not** open 3001 or 5432.
+   - **Storage:** 20 GB gp3 is plenty.
+2. **EC2 → Elastic IPs → Allocate**, then **Associate** it with the instance.
+   That's `ELASTIC_IP`. Without it, the public address changes whenever the
+   instance stops and starts.
+3. At your DNS provider, add an **A record** `app.example.com → ELASTIC_IP`.
 
-### 2. Create the server (Lightsail console)
+### 2. Create the database (RDS console)
 
-1. **Instances → Create instance**: Linux, **Ubuntu 24.04 LTS**, same region.
-   Choose at least the **1 GB RAM** plan: building the web pages needs it
-   (the 512 MB plan runs out of memory during `npm run build`).
-2. **Networking → Create static IP** and attach it to the instance. That's
-   `STATIC_IP`. Without it, the address changes when the instance restarts.
-3. **Networking → IPv4 Firewall**: allow only **SSH (22)**, **HTTP (80)** and
-   **HTTPS (443)**. Ideally limit SSH to your own IP. Do **not** open 3001.
-4. At your DNS provider, add an **A record** `app.example.com → STATIC_IP`.
+1. **RDS → Create database → Standard create**:
+   - **Engine:** PostgreSQL (the newest version offered)
+   - **Template:** Free tier while testing; Production later
+   - **DB instance identifier:** `toolonboard-db`
+   - **Master username:** `postgres` (default); choose a strong password
+     ("Self managed") and save it in your password manager
+   - **Instance class:** `db.t4g.micro` is enough to start
+   - **Connectivity → Compute resource: "Connect to an EC2 compute
+     resource"** and pick the `toolonboard` instance. AWS then sets up the
+     security groups so **only that server** can reach the database.
+   - **Public access: No**
+   - **Additional configuration → Initial database name: `toolonboard`**
+     (if left blank, no database is created and you'll make it by hand in step 6)
+   - **Backups:** leave automated backups on (7 days); encryption on (default)
+2. Once its status is **Available**, open it and copy the **Endpoint**
+   (something like `toolonboard-db.abc123xyz.us-west-2.rds.amazonaws.com`).
+   That's `DB_ENDPOINT`.
 
-Connect with SSH (the browser terminal in Lightsail, or
-`ssh -i your-key.pem ubuntu@STATIC_IP`), then continue.
+Newer RDS PostgreSQL versions require SSL by default (`rds.force_ssl = 1`),
+which is what we want.
+
+Connect with SSH, then continue:
+
+```bash
+chmod 400 your-key.pem
+ssh -i your-key.pem ubuntu@ELASTIC_IP
+```
+
+(Or use **EC2 → Instance → Connect → EC2 Instance Connect** in the browser.)
 
 ### 3. Install the basics, Node 22 LTS and Caddy
 
@@ -147,7 +174,7 @@ Check that the connection works **and** the certificate checks out
 (`verify-full` = encrypted, signed by Amazon, and the name matches):
 
 ```bash
-psql "host=DB_ENDPOINT port=5432 dbname=toolonboard user=dbmasteruser sslmode=verify-full sslrootcert=/etc/toolonboard/rds-global-bundle.pem" -c 'SELECT version();'
+psql "host=DB_ENDPOINT port=5432 dbname=toolonboard user=postgres sslmode=verify-full sslrootcert=/etc/toolonboard/rds-global-bundle.pem" -c 'SELECT version();'
 ```
 
 If the database `toolonboard` doesn't exist yet, connect with
@@ -164,7 +191,7 @@ sudo -u toolonboard nano /opt/toolonboard/server/.env
 Fill in:
 
 ```ini
-DATABASE_URL=postgres://dbmasteruser:PASSWORD@DB_ENDPOINT:5432/toolonboard
+DATABASE_URL=postgres://postgres:PASSWORD@DB_ENDPOINT:5432/toolonboard
 DATABASE_SSL_CA=/etc/toolonboard/rds-global-bundle.pem
 NODE_ENV=production
 PORT=
@@ -201,7 +228,7 @@ sudo -u toolonboard npm run create-admin       # asks for the details; can creat
 Then set the agency's details (find its id first):
 
 ```bash
-psql "host=DB_ENDPOINT port=5432 dbname=toolonboard user=dbmasteruser sslmode=verify-full sslrootcert=/etc/toolonboard/rds-global-bundle.pem"
+psql "host=DB_ENDPOINT port=5432 dbname=toolonboard user=postgres sslmode=verify-full sslrootcert=/etc/toolonboard/rds-global-bundle.pem"
 ```
 
 ```sql
@@ -261,7 +288,7 @@ For example, World of Hope wants `onboarding.worldofhopesls.com`.
 
 1. **The agency** adds a DNS record at their provider:
    `onboarding.worldofhopesls.com` **CNAME** `app.example.com`
-   (or an **A** record to `STATIC_IP`).
+   (or an **A** record to `ELASTIC_IP`).
 2. **We** save the domain (lowercase, no `https://`, no slash):
    ```sql
    UPDATE organizations SET custom_domain = 'onboarding.worldofhopesls.com' WHERE id = 1;
@@ -287,7 +314,7 @@ After the change is committed and pushed to GitHub:
 
 ```bash
 # 0. If this update has a new file in server/db/migrations/: take a database
-#    snapshot first (Lightsail → Databases → your database → Snapshots).
+#    snapshot first (RDS → Databases → toolonboard-db → Actions → Take snapshot).
 
 cd /opt/toolonboard
 sudo -u toolonboard git pull --ff-only
@@ -315,8 +342,8 @@ If the Caddyfile or the service file changed in the update, install them again
 `sudo -u toolonboard git log --oneline -5`, then
 `sudo -u toolonboard git checkout <previous-commit>` and repeat steps 1, 2 and 4.
 Migrations can't be undone by code. If the update changed the database, restore
-the snapshot from step 0 (Lightsail creates a *new* database from it; put its
-endpoint in `DATABASE_URL`). When fixed, return with `git checkout main`.
+the snapshot from step 0 (RDS → Snapshots → Restore creates a *new* database;
+put its endpoint in `DATABASE_URL`). When fixed, return with `git checkout main`.
 
 ---
 
@@ -334,7 +361,10 @@ endpoint in `DATABASE_URL`). When fixed, return with `git checkout main`.
 
 - [ ] **Switch `storage.js` to S3** (see the note at the top). Today, uploads
       are only on this server's disk.
-- [ ] Turn on Lightsail **automatic snapshots** for the instance in the meantime.
-- [ ] Database backups: on by default for managed databases. Confirm in the
-      console that they're on.
-- [ ] Use a separate database user for the app instead of `dbmasteruser`.
+- [ ] In the meantime, back up the server's disk: **EC2 → Lifecycle Manager**
+      (or AWS Backup) for daily EBS snapshots of the instance.
+- [ ] Database backups: confirm RDS automated backups are on (RDS → your
+      database → Maintenance & backups).
+- [ ] Use a separate database user for the app instead of `postgres`.
+- [ ] For S3, give the instance an **IAM role** with access to just that
+      bucket, so no AWS keys need to go in `.env`.

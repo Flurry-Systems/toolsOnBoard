@@ -11,7 +11,7 @@ pg.types.setTypeParser(DATE_TYPE_ID, (value) => value);
 //
 // On your laptop: a plain connection to the local database.
 //
-// When live (Lightsail managed Postgres): an encrypted (SSL) connection that
+// When live (Amazon RDS PostgreSQL): an encrypted (SSL) connection that
 // also *checks the database's certificate* against Amazon's certificate bundle
 // (DATABASE_SSL_CA = its file path). Checking matters: encryption alone
 // doesn't prove we're talking to our real database and not an impostor.
