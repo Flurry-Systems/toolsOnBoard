@@ -25,11 +25,10 @@ How the live setup fits together:
 > new hire's documents go in, switch `server/services/storage.js` to Amazon S3**
 > (private bucket, encrypted, versioned). Until then, use made-up people only.
 
-In the commands below, replace:
+Our app domain is **onboard.flurrysystems.com**. In the commands below, replace:
 
 | Placeholder | What it is |
 |---|---|
-| `app.example.com` | our own app domain (where Flurry Systems' app lives) |
 | `DB_ENDPOINT` | the database's endpoint, from the RDS console |
 | `ELASTIC_IP` | the server's Elastic IP (its fixed public address) |
 
@@ -42,7 +41,7 @@ Do everything in **one AWS region** (top-right of the console), e.g. us-west-2.
 ### 1. Create the server (EC2 console)
 
 1. **EC2 → Launch instance**:
-   - **Name:** `toolonboard`
+   - **Name:** `Staff OnBoard`
    - **Image:** **Ubuntu Server 24.04 LTS** (64-bit x86 or Arm both work)
    - **Instance type:** at least **1 GB RAM** (`t3.micro`, or `t3.small` for
      more headroom). Building the web pages needs the memory.
@@ -55,7 +54,7 @@ Do everything in **one AWS region** (top-right of the console), e.g. us-west-2.
 2. **EC2 → Elastic IPs → Allocate**, then **Associate** it with the instance.
    That's `ELASTIC_IP`. Without it, the public address changes whenever the
    instance stops and starts.
-3. At your DNS provider, add an **A record** `app.example.com → ELASTIC_IP`.
+3. At your DNS provider, add an **A record** `onboard.flurrysystems.com → ELASTIC_IP`.
 
 ### 2. Create the database (RDS console)
 
@@ -67,7 +66,7 @@ Do everything in **one AWS region** (top-right of the console), e.g. us-west-2.
      ("Self managed") and save it in your password manager
    - **Instance class:** `db.t4g.micro` is enough to start
    - **Connectivity → Compute resource: "Connect to an EC2 compute
-     resource"** and pick the `toolonboard` instance. AWS then sets up the
+     resource"** and pick the `Staff OnBoard` instance. AWS then sets up the
      security groups so **only that server** can reach the database.
    - **Public access: No**
    - **Additional configuration → Initial database name: `toolonboard`**
@@ -199,7 +198,7 @@ JWT_SECRET=<a new long random string: node -e "console.log(require('crypto').ran
 RESEND_API_KEY=<from resend.com>
 FROM_EMAIL=<an address on a domain verified in Resend>
 UPLOAD_DIR=
-APP_URL=https://app.example.com
+APP_URL=https://onboard.flurrysystems.com
 FORM_FILES_DIR=
 TRUST_PROXY=
 ```
@@ -268,16 +267,15 @@ Missing settings and certificate problems are explained there in plain words.
 
 ```bash
 sudo cp /opt/toolonboard/deploy/Caddyfile /etc/caddy/Caddyfile
-sudo nano /etc/caddy/Caddyfile                 # CHANGE the email on the first lines
 sudo caddy validate --config /etc/caddy/Caddyfile
 sudo systemctl reload caddy
 ```
 
-Open **https://app.example.com**. The very first visit takes a few seconds
+Open **https://onboard.flurrysystems.com**. The very first visit takes a few seconds
 while Caddy gets the certificate. Sign in with the admin you created.
 
 Check the security guard on internal routes:
-`curl -s -o /dev/null -w '%{http_code}\n' https://app.example.com/api/internal/tls-ask?domain=x`
+`curl -s -o /dev/null -w '%{http_code}\n' https://onboard.flurrysystems.com/api/internal/tls-ask?domain=x`
 must print `404`.
 
 ---
@@ -287,7 +285,7 @@ must print `404`.
 For example, World of Hope wants `onboarding.worldofhopesls.com`.
 
 1. **The agency** adds a DNS record at their provider:
-   `onboarding.worldofhopesls.com` **CNAME** `app.example.com`
+   `onboarding.worldofhopesls.com` **CNAME** `onboard.flurrysystems.com`
    (or an **A** record to `ELASTIC_IP`).
 2. **We** save the domain (lowercase, no `https://`, no slash):
    ```sql

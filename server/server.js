@@ -5,6 +5,13 @@ if (!process.env.JWT_SECRET) {
   process.exit(1);
 }
 
+// APP_URL must be a full address (https://onboard.flurrysystems.com). Without
+// "https://", email links break and Caddy's certificate check fails.
+if (process.env.APP_URL && !/^https?:\/\/[^/\s]+/i.test(process.env.APP_URL)) {
+  console.error(`APP_URL must start with https:// (for example https://onboard.flurrysystems.com), not "${process.env.APP_URL}".`);
+  process.exit(1);
+}
+
 const port = Number(process.env.PORT) || 3001;
 // When live, only accept connections from this machine: Caddy sits in front
 // and is the only way in, so port 3001 is never open to the internet.

@@ -7,8 +7,9 @@
 #   2. Serves the built web pages (client/dist).
 #   3. Passes /api/... requests to the Node server on this machine (port 3001).
 {
-	# CHANGE THIS: where Let's Encrypt sends notices about certificates.
-	email ops@example.com
+	# Where Let's Encrypt sends notices about certificates (only about HTTPS,
+	# never new-hire information; that goes to each agency's forms_inbox_email).
+	email contact@flurrysystems.com
 
 	# Certificates are fetched "on demand", the first time someone visits a
 	# web address. Before fetching one, Caddy asks our server whether that
