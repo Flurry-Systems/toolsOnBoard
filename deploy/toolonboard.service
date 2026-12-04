@@ -1,0 +1,52 @@
+# systemd service for the toolOnboard API server.
+# Install as /etc/systemd/system/toolonboard.service (see deploy/README.md).
+#
+#   sudo systemctl enable --now toolonboard   start now and on every boot
+#   sudo systemctl restart toolonboard        after deploying an update
+#   sudo journalctl -u toolonboard -f         watch the server's log
+
+[Unit]
+Description=toolOnboard API server
+Documentation=file:///opt/toolonboard/deploy/README.md
+# Start once the network is up (the database is on another machine).
+Wants=network-online.target
+After=network-online.target
+# If it crashes more than 5 times in 5 minutes, stop retrying (something is
+# really wrong, like a bad .env); fix it, then: systemctl reset-failed toolonboard
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=toolonboard
+Group=toolonboard
+WorkingDirectory=/opt/toolonboard/server
+
+# Production mode: binds to 127.0.0.1 only (Caddy is the way in), demands
+# DATABASE_SSL_CA, and makes the npm scripts refuse to load demo data.
+# Set here, so it wins over anything in .env (node's --env-file never
+# replaces a variable that is already set).
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node --env-file=/opt/toolonboard/server/.env server.js
+
+# Restart on a crash (not after a deliberate `systemctl stop`), after 5 s.
+Restart=on-failure
+RestartSec=5
+
+# Safety limits: even if someone found a hole in the app, the process can't
+# gain extra privileges, read people's home folders, or change any files
+# except the uploads folder.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/opt/toolonboard/server/uploads
+
+[Install]
+WantedBy=multi-user.target

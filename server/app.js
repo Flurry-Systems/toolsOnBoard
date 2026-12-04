@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import pool from './db.js';
 import authRoutes from './routes/auth.js';
 import brandingRoutes from './routes/branding.js';
+import internalRoutes from './routes/internal.js';
 import packetRoutes from './routes/packet.js';
 import staffRoutes from './routes/staff.js';
 
@@ -25,6 +26,7 @@ app.use(cookieParser());
 
 app.use('/api/auth', authRoutes);
 app.use('/api/branding', brandingRoutes);
+app.use('/api/internal', internalRoutes);
 app.use('/api/staff', staffRoutes);
 
 app.get('/api/health', async (req, res) => {
@@ -32,7 +34,9 @@ app.get('/api/health', async (req, res) => {
     await pool.query('SELECT 1');
     res.json({ status: 'ok', database: 'connected' });
   } catch (err) {
-    res.status(500).json({ status: 'error', database: err.message });
+    // The details go to the server log, not to whoever is asking.
+    console.error('Health check: database unreachable:', err.message);
+    res.status(500).json({ status: 'error', database: 'unreachable' });
   }
 });
 

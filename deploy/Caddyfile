@@ -1,0 +1,74 @@
+# Caddy, in front of toolOnboard. Install as /etc/caddy/Caddyfile
+# (see deploy/README.md).
+#
+# Caddy does three jobs:
+#   1. HTTPS: gets and renews certificates by itself (Let's Encrypt), for our
+#      own app domain and for each agency's custom domain.
+#   2. Serves the built web pages (client/dist).
+#   3. Passes /api/... requests to the Node server on this machine (port 3001).
+{
+	# CHANGE THIS: where Let's Encrypt sends notices about certificates.
+	email ops@example.com
+
+	# Certificates are fetched "on demand", the first time someone visits a
+	# web address. Before fetching one, Caddy asks our server whether that
+	# address belongs to us (our app domain or an agency's custom_domain).
+	# Without this check, anyone could point their domain at our server and
+	# make Caddy request certificates for it.
+	on_demand_tls {
+		ask http://127.0.0.1:3001/api/internal/tls-ask
+	}
+}
+
+# Plain http:// is always redirected to https://.
+http:// {
+	redir https://{host}{uri} permanent
+}
+
+# Every web address that reaches this server over HTTPS.
+https:// {
+	tls {
+		on_demand
+	}
+
+	encode zstd gzip
+
+	header {
+		# Browsers: only ever use HTTPS for this site from now on (1 year).
+		Strict-Transport-Security "max-age=31536000"
+		# Don't guess file types; don't let other sites put us in a frame.
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		# Other sites see only our address, never the page (so a new hire's
+		# private /packet/... link is never passed on). "?" = only if the app
+		# didn't set its own, stricter one.
+		?Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Routes for programs on this machine only (like the "ask" check above).
+	handle /api/internal/* {
+		respond 404
+	}
+
+	# The API: passed to the Node server. Caddy adds X-Forwarded-For/-Host,
+	# which the server trusts because Caddy is on the same machine.
+	handle /api/* {
+		reverse_proxy 127.0.0.1:3001
+	}
+
+	# Everything else: the web pages.
+	handle {
+		root * /opt/toolonboard/client/dist
+
+		# Built files have a fingerprint in their names (index-PsJjXmcg.js),
+		# so browsers may keep them for a year; a new build gets new names.
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+
+		# The app's own page addresses (/staff/12, /packet/...) aren't files:
+		# send index.html and let the app show the right page.
+		try_files {path} /index.html
+		file_server
+	}
+}

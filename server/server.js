@@ -5,13 +5,17 @@ if (!process.env.JWT_SECRET) {
   process.exit(1);
 }
 
-const port = 3001;
+const port = Number(process.env.PORT) || 3001;
+// When live, only accept connections from this machine: Caddy sits in front
+// and is the only way in, so port 3001 is never open to the internet.
+// While developing, listen everywhere so Vite's proxy can always reach it.
+const host = process.env.HOST || (process.env.NODE_ENV === 'production' ? '127.0.0.1' : undefined);
 
-app.listen(port, (err) => {
+app.listen(port, host, (err) => {
   if (err) {
     // Usually EADDRINUSE: another copy of the server is already running.
     console.error(`Could not start server on port ${port}: ${err.message}`);
     process.exit(1);
   }
-  console.log(`Server listening on http://localhost:${port}`);
+  console.log(`Server listening on http://${host ?? 'localhost'}:${port}`);
 });
