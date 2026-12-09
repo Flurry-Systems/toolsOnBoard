@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { api } from '../api.js'
+import { FLURRY_SUPPORT_EMAIL, supportMailto } from '../support.js'
 import '../person/PersonPage.css'
 import './AgencySettingsPage.css'
 
 const DEFAULT_COLOR = '#4f46e5' // the app's own colour, used when none is saved
-const FLURRY_CONTACT = 'contact@flurrysystems.com'
 
 const PLAN_LABELS = {
   bundle: 'Bundle (onboarding + Clock Earnings)',
@@ -316,7 +316,7 @@ function FlurryCard({ settings }) {
         <dd>{settings.showPoweredBy ? 'Shown' : 'Hidden'}</dd>
       </dl>
       <p className="muted">
-        To change these, email <a href={`mailto:${FLURRY_CONTACT}`}>{FLURRY_CONTACT}</a>.
+        To change these, email <a href={supportMailto(settings.name)}>{FLURRY_SUPPORT_EMAIL}</a>.
       </p>
     </section>
   )
