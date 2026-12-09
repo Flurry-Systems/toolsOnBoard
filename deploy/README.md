@@ -17,13 +17,15 @@ How the live setup fits together:
 - **The database** is Amazon RDS for PostgreSQL. The server connects with
   SSL and checks the database's certificate against Amazon's certificate
   bundle, so it can't be tricked into talking to an impostor.
+- **Uploaded files** (documents, signed forms, logos) go to a private,
+  encrypted, versioned **S3 bucket** (step 11). The server reaches it with the
+  instance's IAM role, so there are no AWS keys in `.env`.
 
 > [!IMPORTANT]
-> **Uploads are test data only for now.** Uploaded and signed documents are
-> saved on the server's own disk (`/opt/toolonboard/server/uploads`), which has
-> no backups and lives on the same machine as the website. **Before any real
-> new hire's documents go in, switch `server/services/storage.js` to Amazon S3**
-> (private bucket, encrypted, versioned). Until then, use made-up people only.
+> **No real new-hire documents until step 11 is done.** Without
+> `STORAGE_BUCKET`, uploads are saved on the server's own disk
+> (`/opt/toolonboard/server/uploads`), which has no backups. The server log
+> warns about this at every start.
 
 Our app domain is **onboard.flurrysystems.com**. In the commands below, replace:
 
@@ -31,6 +33,7 @@ Our app domain is **onboard.flurrysystems.com**. In the commands below, replace:
 |---|---|
 | `DB_ENDPOINT` | the database's endpoint, from the RDS console |
 | `ELASTIC_IP` | the server's Elastic IP (its fixed public address) |
+| `BUCKET_NAME` | the S3 bucket for uploaded files (step 11) |
 
 Do everything in **one AWS region** (top-right of the console), e.g. us-west-2.
 
@@ -197,6 +200,8 @@ PORT=
 JWT_SECRET=<a new long random string: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))">
 RESEND_API_KEY=<from resend.com>
 FROM_EMAIL=<an address on a domain verified in Resend>
+STORAGE_BUCKET=
+AWS_REGION=us-east-1
 UPLOAD_DIR=
 APP_URL=https://onboard.flurrysystems.com
 FORM_FILES_DIR=
@@ -278,6 +283,69 @@ Check the security guard on internal routes:
 `curl -s -o /dev/null -w '%{http_code}\n' https://onboard.flurrysystems.com/api/internal/tls-ask?domain=x`
 must print `404`.
 
+### 11. File storage (S3)
+
+Do this before any real new hire's documents go in. Everything here is in the
+AWS console, in the same region as the server (us-east-1).
+
+**a. Create the bucket** (S3 → Create bucket):
+
+- **Bucket name:** something like `flurry-onboarding-files` (names are unique
+  across all of AWS; add a suffix if it's taken). This is `BUCKET_NAME`.
+- **Object Ownership:** ACLs disabled (the default).
+- **Block *all* public access:** on (the default). Never turn it off.
+- **Bucket Versioning:** **Enable**. A deleted or replaced file keeps an old
+  copy, so mistakes can be undone.
+- **Default encryption:** SSE-S3 (the default). The app also asks for
+  encryption on every file.
+
+**b. Clean up old copies after 30 days** (the bucket → Management → Create
+lifecycle rule): name `delete-old-versions`, apply to all objects, tick
+*Permanently delete noncurrent versions of objects* (30 days) and
+*Delete expired object delete markers or incomplete multipart uploads*
+(tick both boxes inside it, incomplete uploads after 7 days).
+
+**c. A permission that only reaches this bucket** (IAM → Policies → Create
+policy → JSON), named `toolonboard-files`:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "OnboardingFiles",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::BUCKET_NAME/files/*"
+    }
+  ]
+}
+```
+
+It can only save, read and delete files inside `files/` in this one bucket:
+not list them, not change the bucket, not touch anything else in the account.
+
+**d. Give it to the server** (IAM → Roles → Create role): trusted entity
+*AWS service*, use case **EC2**, attach `toolonboard-files`, name the role
+`toolonboard-ec2`. Then EC2 → Instances → the server → Actions → Security →
+**Modify IAM role** → `toolonboard-ec2` → Update IAM role.
+
+**e. Turn it on:** put `STORAGE_BUCKET=BUCKET_NAME` and `AWS_REGION=us-east-1`
+in `server/.env` (`sudo -u toolonboard nano /opt/toolonboard/server/.env`), then:
+
+```bash
+sudo systemctl restart toolonboard
+sudo journalctl -u toolonboard -n 5 --no-pager   # "Uploaded files: S3 bucket "BUCKET_NAME""
+```
+
+**f. Test it:** in the app, upload a test document to a made-up person and open
+it. In S3 → the bucket, it appears under `files/` with a random name.
+Then remove it in the app; it disappears from the list (an old copy stays
+under *Show versions* for 30 days).
+
+Files uploaded *before* the switch stay on the server's disk and won't open
+any more. They were test data: remove those test people or upload again.
+
 ---
 
 ## Part 2: Adding an agency's own domain
@@ -357,12 +425,10 @@ put its endpoint in `DATABASE_URL`). When fixed, return with `git checkout main`
 
 ## Before real new-hire data goes in
 
-- [ ] **Switch `storage.js` to S3** (see the note at the top). Today, uploads
-      are only on this server's disk.
-- [ ] In the meantime, back up the server's disk: **EC2 → Lifecycle Manager**
-      (or AWS Backup) for daily EBS snapshots of the instance.
+- [ ] **S3 file storage is on** (step 11): the server log says
+      `Uploaded files: S3 bucket "..."` and a test upload shows up in the bucket.
 - [ ] Database backups: confirm RDS automated backups are on (RDS → your
       database → Maintenance & backups).
+- [ ] Database encryption: RDS → your database → Configuration → Storage →
+      *Encryption: Enabled*.
 - [ ] Use a separate database user for the app instead of `postgres`.
-- [ ] For S3, give the instance an **IAM role** with access to just that
-      bucket, so no AWS keys need to go in `.env`.
