@@ -125,7 +125,7 @@ no admin rights.
 ```bash
 sudo adduser --system --group --home /var/lib/toolonboard toolonboard
 sudo mkdir -p /opt/toolonboard && sudo chown toolonboard:toolonboard /opt/toolonboard
-sudo -u toolonboard git clone https://github.com/krystleM26/toolsOnBoard.git /opt/toolonboard
+sudo -u toolonboard git clone https://github.com/Flurry-Systems/toolsOnBoard.git /opt/toolonboard
 ```
 
 If the GitHub repository is private, the clone needs a **deploy key** (a
@@ -136,7 +136,7 @@ sudo -u toolonboard mkdir -m 700 -p /var/lib/toolonboard/.ssh
 sudo -u toolonboard ssh-keygen -t ed25519 -N '' -f /var/lib/toolonboard/.ssh/id_ed25519
 sudo cat /var/lib/toolonboard/.ssh/id_ed25519.pub
 # GitHub → repository → Settings → Deploy keys → Add (leave "write access" off), then:
-sudo -u toolonboard git clone git@github.com:krystleM26/toolsOnBoard.git /opt/toolonboard
+sudo -u toolonboard git clone git@github.com:Flurry-Systems/toolsOnBoard.git /opt/toolonboard
 ```
 
 ### 5. Install packages and build the web pages
