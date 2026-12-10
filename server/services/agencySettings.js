@@ -7,6 +7,7 @@ import pool from '../db.js';
 import { diff, recordAudit } from './audit.js';
 import { brandingFor, orgBaseUrl } from './branding.js';
 import { renderBrandedEmail } from './brandedEmail.js';
+import { clockEarningsStatus } from './clockEarningsSettings.js';
 import { EmailError, emailIsConfigured, sendEmail } from './email.js';
 import { detectFileType } from './fileTypes.js';
 import { deleteFile, saveFile } from './storage.js';
@@ -19,7 +20,8 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const COLOR_PATTERN = /^#[0-9a-f]{6}$/;
 
 const COLUMNS = `id, name, display_name, brand_color, logo_key, logo_type, custom_domain,
-                 show_powered_by, forms_inbox_email, plan, wordpress_secret_created_at`;
+                 show_powered_by, forms_inbox_email, plan, wordpress_secret_created_at,
+                 ce_api_key, ce_sync_enabled, ce_last_sync_at, ce_last_sync_summary, ce_last_sync_problems`;
 
 // Only admins change agency settings.
 function requireAdmin(viewer) {
@@ -50,6 +52,7 @@ function present(org) {
     // Where staff sign in; any website can link here.
     signInAddress: orgBaseUrl(org),
     // Never the secret itself: it is shown once, when it's made.
+    clockEarnings: clockEarningsStatus(org),
     wordpressSignIn: {
       on: Boolean(org.wordpress_secret_created_at),
       createdAt: org.wordpress_secret_created_at,

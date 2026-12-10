@@ -1,4 +1,5 @@
 import app from './app.js';
+import { startSyncSchedule, syncAll } from './services/clockEarningsSync.js';
 import { storageDescription } from './services/storage.js';
 
 if (!process.env.JWT_SECRET) {
@@ -36,4 +37,8 @@ app.listen(port, host, (err) => {
     process.exit(1);
   }
   console.log(`Server listening on http://${host ?? 'localhost'}:${port}`);
+
+  // Clock Earnings staff sync: every 15 minutes, and once shortly after starting.
+  startSyncSchedule();
+  setTimeout(() => syncAll().catch((e) => console.error('Clock Earnings sync failed:', e)), 60_000).unref();
 });

@@ -13,6 +13,13 @@ import {
 } from '../services/agencySettings.js';
 import { ValidationError } from '../services/validation.js';
 import { createWordPressSecret, turnOffWordPressSignIn } from '../services/wordpressSignIn.js';
+import {
+  connectClockEarnings,
+  disconnectClockEarnings,
+  previewClockEarnings,
+  startClockEarningsSync,
+  syncClockEarningsNow,
+} from '../services/clockEarningsSettings.js';
 
 const router = Router();
 
@@ -101,6 +108,53 @@ router.delete(
   '/wordpress',
   handle(async (req, res) => {
     await turnOffWordPressSignIn(req.user);
+    res.json({ settings: await getAgencySettings(req.user) });
+  }),
+);
+
+// --- Clock Earnings staff sync (bundle and add-on plans) ---
+
+// POST /api/agency/clock-earnings { apiKey } -> checks and saves the key,
+// returns a preview. Nothing is synced yet.
+router.post(
+  '/clock-earnings',
+  handle(async (req, res) => {
+    const preview = await connectClockEarnings(req.user, req.body?.apiKey);
+    res.json({ preview, settings: await getAgencySettings(req.user) });
+  }),
+);
+
+// GET /api/agency/clock-earnings/preview -> what a sync would do right now
+router.get(
+  '/clock-earnings/preview',
+  handle(async (req, res) => {
+    res.json({ preview: await previewClockEarnings(req.user) });
+  }),
+);
+
+// POST /api/agency/clock-earnings/start -> switch on and run the first sync
+router.post(
+  '/clock-earnings/start',
+  handle(async (req, res) => {
+    await startClockEarningsSync(req.user);
+    res.json({ settings: await getAgencySettings(req.user) });
+  }),
+);
+
+// POST /api/agency/clock-earnings/sync -> sync now
+router.post(
+  '/clock-earnings/sync',
+  handle(async (req, res) => {
+    await syncClockEarningsNow(req.user);
+    res.json({ settings: await getAgencySettings(req.user) });
+  }),
+);
+
+// DELETE /api/agency/clock-earnings -> stop syncing, forget the key
+router.delete(
+  '/clock-earnings',
+  handle(async (req, res) => {
+    await disconnectClockEarnings(req.user);
     res.json({ settings: await getAgencySettings(req.user) });
   }),
 );

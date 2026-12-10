@@ -60,6 +60,7 @@ function AgencySettingsPage() {
         <LogoCard settings={settings} onSaved={setSettings} />
         <TestEmailCard settings={settings} />
         <WebsiteCard settings={settings} onSaved={setSettings} />
+        <ClockEarningsCard settings={settings} onSaved={setSettings} />
         <FlurryCard settings={settings} />
       </div>
     </>
@@ -380,6 +381,219 @@ function WebsiteCard({ settings, onSaved }) {
         )}
       </div>
     </section>
+  )
+}
+
+// Two-way staff sync with Clock Earnings (bundle and add-on plans).
+function ClockEarningsCard({ settings, onSaved }) {
+  const ce = settings.clockEarnings
+  const [apiKey, setApiKey] = useState('')
+  const [preview, setPreview] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState('')
+
+  async function run(label, request) {
+    setBusy(label)
+    setError('')
+    try {
+      const data = await request()
+      if (data.settings) onSaved(data.settings)
+      if ('preview' in data) setPreview(data.preview)
+      return data
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  function connect(event) {
+    event.preventDefault()
+    run('connect', () => api('/agency/clock-earnings', { method: 'POST', body: { apiKey } })).then((data) => {
+      if (data) setApiKey('')
+    })
+  }
+
+  async function start() {
+    const data = await run('start', () => api('/agency/clock-earnings/start', { method: 'POST' }))
+    if (data) setPreview(null)
+  }
+
+  function disconnect() {
+    if (!window.confirm('Stop syncing with Clock Earnings? Nobody is removed from either app.')) return
+    run('disconnect', () => api('/agency/clock-earnings', { method: 'DELETE' })).then(() => setPreview(null))
+  }
+
+  if (!ce.available) {
+    return (
+      <section className="panel card-section settings-wide" aria-label="Clock Earnings">
+        <h2>Clock Earnings</h2>
+        <p className="muted">
+          Syncing staff with Clock Earnings is part of the Bundle and Add-on plans. To add it, email{' '}
+          <a href={supportMailto(settings.name)}>{FLURRY_SUPPORT_EMAIL}</a>.
+        </p>
+      </section>
+    )
+  }
+
+  return (
+    <section className="panel card-section settings-wide" aria-label="Clock Earnings">
+      <h2>Clock Earnings</h2>
+      <p className="muted">
+        Keeps the same people in both apps. Active staff here are in Clock Earnings and the other way round; new hires
+        are added when you move them to Active. Names, emails and roles are kept from this app. Deactivating someone in
+        either app deactivates them in both. Pay is never shared.
+      </p>
+
+      {!ce.connected && (
+        <form onSubmit={connect} aria-label="Connect Clock Earnings">
+          <div className="field">
+            <label htmlFor="ce-api-key">Clock Earnings API key</label>
+            <input
+              id="ce-api-key"
+              type="password"
+              autoComplete="off"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder="ce_live_…"
+              aria-describedby="ce-api-key-hint"
+            />
+            <span className="field-hint" id="ce-api-key-hint">
+              In Clock Earnings: Settings → API key. Nothing is synced until you've seen what will happen.
+            </span>
+          </div>
+          <div className="form-actions">
+            <button className="button" type="submit" disabled={!apiKey.trim() || busy}>
+              {busy === 'connect' ? 'Checking…' : 'Check and preview'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {ce.connected && (
+        <dl className="details">
+          <dt>Connected to</dt>
+          <dd>{ce.companyName ?? 'Clock Earnings'}</dd>
+          <dt>Sync</dt>
+          <dd>{ce.syncing ? 'On (every 15 minutes, and right after changes here)' : 'Not started'}</dd>
+          {ce.lastSyncAt && (
+            <>
+              <dt>Last sync</dt>
+              <dd>
+                {new Date(ce.lastSyncAt).toLocaleString()}
+                {ce.lastSync && !ce.lastSync.failed && <SyncSummary summary={ce.lastSync} />}
+              </dd>
+            </>
+          )}
+        </dl>
+      )}
+
+      {ce.problems.length > 0 && (
+        <div className="sync-problems" role="status">
+          <strong>Needs your attention</strong>
+          <ul>
+            {ce.problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {preview && <SyncPreview preview={preview} />}
+
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {ce.connected && (
+        <div className="form-actions">
+          {!ce.syncing && preview && (
+            <button className="button" onClick={start} disabled={Boolean(busy)}>
+              {busy === 'start' ? 'Syncing…' : 'Start syncing'}
+            </button>
+          )}
+          {!ce.syncing && !preview && (
+            <button
+              className="button button-secondary"
+              onClick={() => run('preview', () => api('/agency/clock-earnings/preview'))}
+              disabled={Boolean(busy)}
+            >
+              {busy === 'preview' ? 'Loading…' : 'Show preview'}
+            </button>
+          )}
+          {ce.syncing && (
+            <button
+              className="button button-secondary"
+              onClick={() => run('sync', () => api('/agency/clock-earnings/sync', { method: 'POST' }))}
+              disabled={Boolean(busy)}
+            >
+              {busy === 'sync' ? 'Syncing…' : 'Sync now'}
+            </button>
+          )}
+          <button className="button button-secondary" onClick={disconnect} disabled={Boolean(busy)}>
+            Disconnect
+          </button>
+        </div>
+      )}
+    </section>
+  )
+}
+
+const SUMMARY_LABELS = {
+  imported: 'brought in',
+  sent: 'added to Clock Earnings',
+  linked: 'matched',
+  updated: 'updated in Clock Earnings',
+  archived: 'archived here',
+  reactivated: 'reactivated here',
+}
+
+function SyncSummary({ summary }) {
+  const parts = Object.entries(SUMMARY_LABELS)
+    .filter(([key]) => summary[key] > 0)
+    .map(([key, label]) => `${summary[key]} ${label}`)
+  return <span className="muted"> · {parts.length ? parts.join(', ') : 'no changes'}</span>
+}
+
+const PREVIEW_SECTIONS = [
+  ['matched', 'Already in both apps (matched by email)'],
+  ['bringIn', 'Will be brought in from Clock Earnings as Active staff'],
+  ['sendToClockEarnings', 'Will be added to Clock Earnings'],
+  ['updateInClockEarnings', 'Name, email or role will be updated in Clock Earnings'],
+  ['archiveHere', 'Will be archived here (inactive in Clock Earnings)'],
+  ['reactivateHere', 'Will be made Active here (active in Clock Earnings)'],
+]
+
+function SyncPreview({ preview }) {
+  return (
+    <div className="sync-preview" aria-label="What the first sync will do">
+      <h3>What the first sync will do</h3>
+      {PREVIEW_SECTIONS.map(([key, title]) =>
+        preview[key]?.count ? (
+          <details key={key}>
+            <summary>
+              {title}: <strong>{preview[key].count}</strong>
+            </summary>
+            <p className="muted">
+              {preview[key].names.join(', ')}
+              {preview[key].count > preview[key].names.length && ` and ${preview[key].count - preview[key].names.length} more`}
+            </p>
+          </details>
+        ) : null,
+      )}
+      {preview.problems.length > 0 && (
+        <div className="sync-problems">
+          <strong>Needs your attention</strong>
+          <ul>
+            {preview.problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   )
 }
 

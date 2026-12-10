@@ -19,6 +19,7 @@ function settings(overrides = {}) {
     emailConfigured: true,
     signInAddress: 'https://onboarding.worldofhopesls.com',
     wordpressSignIn: { on: false, createdAt: null },
+    clockEarnings: { available: true, connected: false, syncing: false, companyName: null, lastSyncAt: null, lastSync: null, problems: [] },
     ...overrides,
   }
 }
@@ -188,5 +189,63 @@ describe('AgencySettingsPage', () => {
     expect(await within(card).findByText('Off')).toBeInTheDocument()
     expect(confirm).toHaveBeenCalledTimes(2)
     confirm.mockRestore()
+  })
+
+  it('connects Clock Earnings: preview first, then start', async () => {
+    const connected = { available: true, connected: true, syncing: false, companyName: 'WOH Clock', lastSyncAt: null, lastSync: null, problems: [] }
+    const syncing = {
+      ...connected,
+      syncing: true,
+      lastSyncAt: '2026-12-10T12:00:00Z',
+      lastSync: { imported: 3, sent: 2, linked: 1, updated: 0, archived: 0, reactivated: 0 },
+      problems: ['Nia Newhire is still onboarding here but already in Clock Earnings. Move them to Active to link them.'],
+    }
+    const fetch = mockFetch({
+      'GET /api/agency': { body: { settings: settings() } },
+      'POST /api/agency/clock-earnings': {
+        body: {
+          settings: settings({ clockEarnings: connected }),
+          preview: {
+            companyName: 'WOH Clock',
+            matched: { count: 1, names: ['Mia Manager'] },
+            bringIn: { count: 3, names: ['Eli', 'Owen', 'Tess'] },
+            sendToClockEarnings: { count: 2, names: ['Ada', 'Carl'] },
+            updateInClockEarnings: { count: 0, names: [] },
+            archiveHere: { count: 0, names: [] },
+            reactivateHere: { count: 0, names: [] },
+            problems: [],
+          },
+        },
+      },
+      'POST /api/agency/clock-earnings/start': { body: { settings: settings({ clockEarnings: syncing }) } },
+    })
+    renderPage()
+
+    const card = await screen.findByRole('region', { name: 'Clock Earnings' })
+    const keyField = within(card).getByLabelText('Clock Earnings API key')
+    expect(keyField).toHaveAttribute('type', 'password')
+    await userEvent.type(keyField, 'ce_live_abc')
+    await userEvent.click(within(card).getByRole('button', { name: 'Check and preview' }))
+
+    expect(await within(card).findByText('What the first sync will do')).toBeInTheDocument()
+    expect(within(card).getByText(/brought in from Clock Earnings/)).toBeInTheDocument()
+    expect(within(card).getByText('WOH Clock')).toBeInTheDocument()
+    const [, options] = fetch.mock.calls.find(([url, o]) => url === '/api/agency/clock-earnings' && o?.method === 'POST')
+    expect(JSON.parse(options.body)).toEqual({ apiKey: 'ce_live_abc' })
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Start syncing' }))
+    expect(await within(card).findByText(/3 brought in, 2 added to Clock Earnings, 1 matched/)).toBeInTheDocument()
+    expect(within(card).getByText(/Nia Newhire is still onboarding/)).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'Sync now' })).toBeInTheDocument()
+  })
+
+  it('explains that Clock Earnings sync needs another plan', async () => {
+    mockFetch({
+      'GET /api/agency': { body: { settings: settings({ plan: 'standalone', clockEarnings: { available: false, connected: false, syncing: false, problems: [] } }) } },
+    })
+    renderPage()
+    const card = await screen.findByRole('region', { name: 'Clock Earnings' })
+    expect(within(card).getByText(/part of the Bundle and Add-on plans/)).toBeInTheDocument()
+    expect(within(card).queryByLabelText('Clock Earnings API key')).not.toBeInTheDocument()
   })
 })

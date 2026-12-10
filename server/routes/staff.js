@@ -4,6 +4,7 @@ import { requireAuth, requireRole } from '../middleware/auth.js';
 import { getDocumentFile, MAX_FILE_BYTES, removeDocument, sendReminder, uploadDocument } from '../services/documents.js';
 import { getPacketStatus, getSignedFormFile, sendPacketLink } from '../services/packet.js';
 import { addNote, getPersonPage, NotFoundError, setSupervisors, setTaskDone, updatePerson } from '../services/person.js';
+import { syncSoon } from '../services/clockEarningsSync.js';
 import { createStaffMember, getSummary, listStaff } from '../services/staff.js';
 import { ValidationError } from '../services/validation.js';
 
@@ -74,6 +75,7 @@ router.post(
   requireRole('admin'),
   handle(async (req, res) => {
     const person = await createStaffMember(req.user, req.body);
+    if (person.status === 'active') syncSoon(req.user.organizationId); // send to Clock Earnings
     res.status(201).json({ person });
   }),
 );
@@ -93,6 +95,7 @@ router.patch(
   '/:id',
   handle(async (req, res) => {
     const person = await updatePerson(req.user, idParam(req.params.id), req.body ?? {});
+    syncSoon(req.user.organizationId); // send the change to Clock Earnings (if connected)
     res.json({ person });
   }),
 );
