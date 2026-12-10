@@ -12,6 +12,7 @@ import {
   updateAgencySettings,
 } from '../services/agencySettings.js';
 import { ValidationError } from '../services/validation.js';
+import { createWordPressSecret, turnOffWordPressSignIn } from '../services/wordpressSignIn.js';
 
 const router = Router();
 
@@ -81,6 +82,26 @@ router.post(
   '/test-email',
   handle(async (req, res) => {
     res.json(await sendTestEmail(req.user));
+  }),
+);
+
+// POST /api/agency/wordpress -> a new WordPress sign-in secret (shown once)
+// and the other values WordPress needs. Replaces any old secret.
+router.post(
+  '/wordpress',
+  handle(async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const setup = await createWordPressSecret(req.user);
+    res.json({ setup, settings: await getAgencySettings(req.user) });
+  }),
+);
+
+// DELETE /api/agency/wordpress -> WordPress sign-in off
+router.delete(
+  '/wordpress',
+  handle(async (req, res) => {
+    await turnOffWordPressSignIn(req.user);
+    res.json({ settings: await getAgencySettings(req.user) });
   }),
 );
 

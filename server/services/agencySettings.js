@@ -19,7 +19,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const COLOR_PATTERN = /^#[0-9a-f]{6}$/;
 
 const COLUMNS = `id, name, display_name, brand_color, logo_key, logo_type, custom_domain,
-                 show_powered_by, forms_inbox_email, plan`;
+                 show_powered_by, forms_inbox_email, plan, wordpress_secret_created_at`;
 
 // Only admins change agency settings.
 function requireAdmin(viewer) {
@@ -47,6 +47,13 @@ function present(org) {
     customDomain: org.custom_domain,
     showPoweredBy: org.show_powered_by,
     emailConfigured: emailIsConfigured(),
+    // Where staff sign in; any website can link here.
+    signInAddress: orgBaseUrl(org),
+    // Never the secret itself: it is shown once, when it's made.
+    wordpressSignIn: {
+      on: Boolean(org.wordpress_secret_created_at),
+      createdAt: org.wordpress_secret_created_at,
+    },
   };
 }
 

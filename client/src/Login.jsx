@@ -2,10 +2,18 @@ import { useEffect, useState } from 'react'
 import { api } from './api.js'
 import BrandedPage from './BrandedPage.jsx'
 
+// The WordPress "Open Onboarding" button sends people back here if its
+// one-time link didn't work (see server/services/wordpressSignIn.js).
+const WORDPRESS_FAILED =
+  "We couldn't sign you in from your company website. Go back to your portal and click the button again, " +
+  'or sign in here with your email and password.'
+
 function Login({ onLogin }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useState(() =>
+    new URLSearchParams(window.location.search).get('signin') === 'wordpress-failed' ? WORDPRESS_FAILED : '',
+  )
   const [submitting, setSubmitting] = useState(false)
   // The agency whose web address this is, if any (e.g. onboarding.worldofhopesls.com).
   const [branding, setBranding] = useState(null)

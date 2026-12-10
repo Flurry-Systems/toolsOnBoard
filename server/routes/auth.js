@@ -3,7 +3,9 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import pool from '../db.js';
 import { requireAuth, TOKEN_COOKIE } from '../middleware/auth.js';
+import { findOrgByHost } from '../services/branding.js';
 import { featuresFor } from '../services/plans.js';
+import { checkWordPressNote, SignInRefused } from '../services/wordpressSignIn.js';
 
 const router = Router();
 
@@ -22,6 +24,22 @@ async function findPublicUser(id) {
     [id],
   );
   return rows[0] && { ...rows[0], features: featuresFor(rows[0].plan) };
+}
+
+// Signs the browser in: a login token in a cookie.
+function startSession(res, userId) {
+  const token = jwt.sign({ sub: userId }, process.env.JWT_SECRET, {
+    expiresIn: `${SESSION_DAYS}d`,
+  });
+
+  // httpOnly: page JavaScript can't read the cookie, which protects it from
+  // malicious scripts. sameSite: the browser won't send it from other sites.
+  res.cookie(TOKEN_COOKIE, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000,
+  });
 }
 
 router.post('/login', async (req, res) => {
@@ -46,20 +64,29 @@ router.post('/login', async (req, res) => {
     return res.status(401).json({ error: 'This account is no longer active' });
   }
 
-  const token = jwt.sign({ sub: user.id }, process.env.JWT_SECRET, {
-    expiresIn: `${SESSION_DAYS}d`,
-  });
-
-  // httpOnly: page JavaScript can't read the cookie, which protects it from
-  // malicious scripts. sameSite: the browser won't send it from other sites.
-  res.cookie(TOKEN_COOKIE, token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000,
-  });
-
+  startSession(res, user.id);
   res.json({ user: await findPublicUser(user.id) });
+});
+
+// GET /api/auth/sso?token=<signed note>
+// The "Open Onboarding" button on an agency's WordPress site lands here (see
+// services/wordpressSignIn.js). Success: signed in and sent to the dashboard.
+// Anything wrong: sent to the sign-in page with a general message; the exact
+// reason is only written to the server log.
+router.get('/sso', async (req, res, next) => {
+  // Never let a browser or proxy keep a copy of this page or its address.
+  res.set('Cache-Control', 'no-store');
+  res.set('Referrer-Policy', 'no-referrer');
+  try {
+    const hostOrgId = (await findOrgByHost(req.hostname))?.id ?? null;
+    const user = await checkWordPressNote(req.query.token, { hostOrgId });
+    startSession(res, user.id);
+    res.redirect(303, '/');
+  } catch (err) {
+    if (!(err instanceof SignInRefused)) return next(err);
+    console.warn(`WordPress sign-in refused: ${err.message}`);
+    res.redirect(303, '/?signin=wordpress-failed');
+  }
 });
 
 router.post('/logout', (req, res) => {

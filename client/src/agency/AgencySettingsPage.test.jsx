@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mockFetch } from '../test/mockFetch.js'
 import AgencySettingsPage from './AgencySettingsPage.jsx'
 
@@ -17,6 +17,8 @@ function settings(overrides = {}) {
     customDomain: 'onboarding.worldofhopesls.com',
     showPoweredBy: true,
     emailConfigured: true,
+    signInAddress: 'https://onboarding.worldofhopesls.com',
+    wordpressSignIn: { on: false, createdAt: null },
     ...overrides,
   }
 }
@@ -139,5 +141,52 @@ describe('AgencySettingsPage', () => {
     expect(await screen.findByText(/printed in the server log instead of sent/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Send test email' }))
     expect(await screen.findByText(/Not sent \(email isn't set up\)/)).toBeInTheDocument()
+  })
+
+  it('turns on WordPress sign-in and shows the secret once', async () => {
+    const on = settings({ wordpressSignIn: { on: true, createdAt: '2026-12-10T12:00:00Z' } })
+    mockFetch({
+      'GET /api/agency': { body: { settings: settings() } },
+      'POST /api/agency/wordpress': {
+        body: {
+          settings: on,
+          setup: { secret: 'a'.repeat(64), agencyId: 1, signInUrl: 'https://onboarding.worldofhopesls.com/api/auth/sso' },
+        },
+      },
+    })
+    renderPage()
+
+    const card = await screen.findByRole('region', { name: 'Your website' })
+    // A plain link works for any website.
+    expect(within(card).getAllByRole('textbox', { name: 'Sign-in address' })[0]).toHaveValue(
+      'https://onboarding.worldofhopesls.com',
+    )
+    expect(within(card).getByText('Off')).toBeInTheDocument()
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Turn on' }))
+
+    expect(await within(card).findByText(/shown only this once/)).toBeInTheDocument()
+    expect(within(card).getByRole('textbox', { name: 'Secret' })).toHaveValue('a'.repeat(64))
+    expect(within(card).getByRole('textbox', { name: 'Agency number' })).toHaveValue('1')
+    expect(within(card).getByText('On')).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'Turn off' })).toBeInTheDocument()
+  })
+
+  it('asks before turning WordPress sign-in off', async () => {
+    const fetch = mockFetch({
+      'GET /api/agency': { body: { settings: settings({ wordpressSignIn: { on: true, createdAt: '2026-12-10T12:00:00Z' } }) } },
+      'DELETE /api/agency/wordpress': { body: { settings: settings() } },
+    })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    renderPage()
+
+    const card = await screen.findByRole('region', { name: 'Your website' })
+    await userEvent.click(within(card).getByRole('button', { name: 'Turn off' }))
+    expect(fetch.mock.calls.some(([, o]) => o?.method === 'DELETE')).toBe(false)
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Turn off' }))
+    expect(await within(card).findByText('Off')).toBeInTheDocument()
+    expect(confirm).toHaveBeenCalledTimes(2)
+    confirm.mockRestore()
   })
 })

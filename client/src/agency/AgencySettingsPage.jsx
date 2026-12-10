@@ -59,6 +59,7 @@ function AgencySettingsPage() {
         <DetailsForm settings={settings} onSaved={setSettings} />
         <LogoCard settings={settings} onSaved={setSettings} />
         <TestEmailCard settings={settings} />
+        <WebsiteCard settings={settings} onSaved={setSettings} />
         <FlurryCard settings={settings} />
       </div>
     </>
@@ -300,6 +301,108 @@ function TestEmailCard({ settings }) {
         {sending ? 'Sending…' : 'Send test email'}
       </button>
     </section>
+  )
+}
+
+// How staff get here from the agency's own website: a plain link from any
+// website, or (WordPress) an "Open Onboarding" button that signs them in.
+function WebsiteCard({ settings, onSaved }) {
+  const [setup, setSetup] = useState(null) // shown once, right after making a secret
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const { on, createdAt } = settings.wordpressSignIn
+
+  async function run(request) {
+    setBusy(true)
+    setError('')
+    try {
+      const data = await request()
+      onSaved(data.settings)
+      setSetup(data.setup ?? null)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function makeSecret() {
+    if (on && !window.confirm('Make a new secret? The WordPress button stops working until you paste the new one into WordPress.')) return
+    run(() => api('/agency/wordpress', { method: 'POST' }))
+  }
+
+  function turnOff() {
+    if (!window.confirm('Turn off signing in from WordPress? The button on your website will stop working.')) return
+    run(() => api('/agency/wordpress', { method: 'DELETE' }))
+  }
+
+  return (
+    <section className="panel card-section settings-wide" aria-label="Your website">
+      <h2>Your website</h2>
+      <p className="muted">
+        Any website can link staff to the sign-in page: <CopyField label="Sign-in address" value={settings.signInAddress} />
+      </p>
+
+      <h3>WordPress “Open Onboarding” button (optional)</h3>
+      <p className="muted">
+        If your website runs on WordPress and staff already log in there, a button can sign them in here
+        without a second password. Each click makes a one-time link that expires in 60 seconds.
+      </p>
+      <p>
+        <strong>{on ? 'On' : 'Off'}</strong>
+        {on && createdAt && <span className="muted"> · secret made {new Date(createdAt).toLocaleDateString()}</span>}
+      </p>
+
+      {setup && (
+        <div className="wordpress-setup" role="status">
+          <p>
+            <strong>Copy these into WordPress now.</strong> The secret is shown only this once. Keep it private: don't email
+            it or paste it into chats.
+          </p>
+          <CopyField label="Sign-in address" value={setup.signInUrl} />
+          <CopyField label="Agency number" value={String(setup.agencyId)} />
+          <CopyField label="Secret" value={setup.secret} />
+        </div>
+      )}
+
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="form-actions">
+        <button className="button button-secondary" onClick={makeSecret} disabled={busy}>
+          {on ? 'Make a new secret' : 'Turn on'}
+        </button>
+        {on && (
+          <button className="button button-secondary" onClick={turnOff} disabled={busy}>
+            Turn off
+          </button>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function CopyField({ label, value }) {
+  const [copied, setCopied] = useState(false)
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied(true)
+    } catch {
+      // Clipboard not allowed: the field is selectable by hand.
+    }
+  }
+
+  return (
+    <span className="copy-field">
+      <input readOnly aria-label={label} value={value} onFocus={(e) => e.target.select()} />
+      <button type="button" className="button button-secondary" onClick={copy}>
+        {copied ? 'Copied' : 'Copy'}
+      </button>
+    </span>
   )
 }
 

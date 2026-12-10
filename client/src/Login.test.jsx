@@ -78,4 +78,15 @@ describe('Login', () => {
     expect(await screen.findByText('Employee onboarding')).toBeInTheDocument()
     expect(screen.queryByText('Powered by Flurry Systems')).toBeNull()
   })
+
+  it('explains when signing in from the company website did not work', async () => {
+    mockFetch({ 'GET /api/branding': { body: { branding: {} } } })
+    window.history.pushState({}, '', '/?signin=wordpress-failed')
+    try {
+      render(<Login onLogin={() => {}} />)
+      expect(screen.getByRole('alert')).toHaveTextContent(/couldn't sign you in from your company website/)
+    } finally {
+      window.history.pushState({}, '', '/')
+    }
+  })
 })
