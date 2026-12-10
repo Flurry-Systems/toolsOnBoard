@@ -158,7 +158,7 @@ describe('AgencySettingsPage', () => {
 
     const card = await screen.findByRole('region', { name: 'Your website' })
     // A plain link works for any website.
-    expect(within(card).getAllByRole('textbox', { name: 'Sign-in address' })[0]).toHaveValue(
+    expect(within(card).getByRole('textbox', { name: 'Sign-in address (for links on any website)' })).toHaveValue(
       'https://onboarding.worldofhopesls.com',
     )
     expect(within(card).getByText('Off')).toBeInTheDocument()
@@ -166,8 +166,8 @@ describe('AgencySettingsPage', () => {
     await userEvent.click(within(card).getByRole('button', { name: 'Turn on' }))
 
     expect(await within(card).findByText(/shown only this once/)).toBeInTheDocument()
-    expect(within(card).getByRole('textbox', { name: 'Secret' })).toHaveValue('a'.repeat(64))
-    expect(within(card).getByRole('textbox', { name: 'Agency number' })).toHaveValue('1')
+    expect(within(card).getByRole('textbox', { name: /^3\. Secret/ })).toHaveValue('a'.repeat(64))
+    expect(within(card).getByRole('textbox', { name: /^2\. Agency number/ })).toHaveValue('1')
     expect(within(card).getByText('On')).toBeInTheDocument()
     expect(within(card).getByRole('button', { name: 'Turn off' })).toBeInTheDocument()
   })

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Link } from 'react-router'
 import { api } from '../api.js'
 import { FLURRY_SUPPORT_EMAIL, supportMailto } from '../support.js'
@@ -339,9 +339,8 @@ function WebsiteCard({ settings, onSaved }) {
   return (
     <section className="panel card-section settings-wide" aria-label="Your website">
       <h2>Your website</h2>
-      <p className="muted">
-        Any website can link staff to the sign-in page: <CopyField label="Sign-in address" value={settings.signInAddress} />
-      </p>
+      <p className="muted">Any website can link staff to the sign-in page:</p>
+      <CopyField label="Sign-in address (for links on any website)" value={settings.signInAddress} />
 
       <h3>WordPress “Open Onboarding” button (optional)</h3>
       <p className="muted">
@@ -359,9 +358,9 @@ function WebsiteCard({ settings, onSaved }) {
             <strong>Copy these into WordPress now.</strong> The secret is shown only this once. Keep it private: don't email
             it or paste it into chats.
           </p>
-          <CopyField label="Sign-in address" value={setup.signInUrl} />
-          <CopyField label="Agency number" value={String(setup.agencyId)} />
-          <CopyField label="Secret" value={setup.secret} />
+          <CopyField label="1. Sign-in address (ONBOARD_SSO_URL in functions.php)" value={setup.signInUrl} />
+          <CopyField label="2. Agency number (ONBOARD_AGENCY in functions.php)" value={String(setup.agencyId)} />
+          <CopyField label="3. Secret (ONBOARD_SSO_SECRET in wp-config.php)" value={setup.secret} />
         </div>
       )}
 
@@ -385,6 +384,7 @@ function WebsiteCard({ settings, onSaved }) {
 }
 
 function CopyField({ label, value }) {
+  const id = useId()
   const [copied, setCopied] = useState(false)
 
   async function copy() {
@@ -397,12 +397,17 @@ function CopyField({ label, value }) {
   }
 
   return (
-    <span className="copy-field">
-      <input readOnly aria-label={label} value={value} onFocus={(e) => e.target.select()} />
-      <button type="button" className="button button-secondary" onClick={copy}>
-        {copied ? 'Copied' : 'Copy'}
-      </button>
-    </span>
+    <div className="copy-field">
+      <label className="copy-field-label" htmlFor={id}>
+        {label}
+      </label>
+      <span className="copy-field-row">
+        <input id={id} readOnly value={value} onFocus={(e) => e.target.select()} />
+        <button type="button" className="button button-secondary" onClick={copy}>
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </span>
+    </div>
   )
 }
 
